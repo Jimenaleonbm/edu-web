@@ -1,0 +1,21 @@
+{
+  "name": "edu-web",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "KotoSky — Interactive 3D floating-island Japanese language practice world built with Vite, Vanilla JS, and Three.js",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "devDependencies": {
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "three": "^0.188.0"
+  }
+}
