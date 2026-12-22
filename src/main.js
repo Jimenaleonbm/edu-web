@@ -24,7 +24,7 @@ import {
 } from './engine/gameState.js';
 import { escapeHtml, formatJapaneseHtml } from './engine/japaneseFormatter.js';
 import { audioEngine } from './engine/audioEngine.js';
-import { IsoTownWorld } from './world/IsoTownWorld.js';
+import { TownWorld } from './world/TownWorld.js';
 import { SceneController } from './ui/SceneController.js';
 import { LibraryController } from './ui/LibraryController.js';
 
@@ -200,8 +200,8 @@ const library = new LibraryController(libraryModalEl, libraryContentEl, {
   },
 });
 
-// 2.5D Isometric Illustrated Town Bootstrap (zero WebGL, ice-cold laptop!)
-world = new IsoTownWorld(worldCanvasEl, {
+// Painterly 3x Scrolling Coastal Japanese Town Bootstrap (zero WebGL, ice-cold laptop!)
+world = new TownWorld(worldCanvasEl, {
   onIslandChange: (islandId) => {
     currentIslandId = islandId;
     renderHud();

@@ -202,33 +202,46 @@ describe('Growing Japanese Town stages (5 Star-driven tiers)', () => {
     expect(getTownGrowthStage(stateWithStars(4)).level).toBe(3);
     expect(getTownGrowthStage(stateWithStars(7)).level).toBe(4);
     expect(getTownGrowthStage(stateWithStars(10)).level).toBe(5);
-    expect(getTownGrowthStage(stateWithStars(12)).name).toBe('Matsuri Festival City');
+    expect(getTownGrowthStage(stateWithStars(12)).name).toBe('Matsuri Festival Town');
   });
 });
 
-describe('Isometric street bounds, Star Gates & shop entrances', () => {
-  it('blocks locked Shotengai/Station gates and detects entrance mats on unlocked streets', () => {
+describe('3x coastal Japanese town bounds, bridges, stairs, pier & Star Gates', () => {
+  it('allows open terrain walking while blocking canal water, cliffs, ocean, buildings & locked Star Gates', () => {
     const initialUnlocked = new Set(['plaza', 'library', 'cafe']);
-    expect(detectEnteredPortal(-4.6, 0, initialUnlocked)).toBe('cafe');
-    expect(detectEnteredPortal(0, -4.4, initialUnlocked)).toBe('library');
-    expect(detectEnteredPortal(-3.0, 0, initialUnlocked)).toBeNull();
-    expect(detectEnteredPortal(4.6, 0, initialUnlocked)).toBeNull();
+    // Shop doorway detection on unlocked landmarks
+    expect(detectEnteredPortal(475, 1030, initialUnlocked)).toBe('cafe');
+    expect(detectEnteredPortal(1400, 425, initialUnlocked)).toBe('library');
+    expect(detectEnteredPortal(1400, 1085, initialUnlocked)).toBeNull();
+    expect(detectEnteredPortal(2240, 1020, initialUnlocked)).toBeNull();
 
-    const blockedMarket = resolveMovement(2.2, 0, 2.7, 0, initialUnlocked);
+    // Canal water blocks swimming, but arched canal bridge is walkable
+    expect(evaluateWalkable(870, 860, initialUnlocked, 1).walkable).toBe(false);
+    expect(evaluateWalkable(870, 1020, initialUnlocked, 1).walkable).toBe(true);
+
+    // North hillside cliff blocks direct climbing, while central shrine stairs are walkable
+    expect(evaluateWalkable(1150, 580, initialUnlocked, 1).walkable).toBe(false);
+    expect(evaluateWalkable(1400, 580, initialUnlocked, 1).walkable).toBe(true);
+
+    // Locked Market (★2) & Station/Coast (★4) gates block progress cleanly
+    const blockedMarket = resolveMovement(1775, 1020, 1810, 1020, initialUnlocked, 1);
     expect(blockedMarket.moved).toBe(false);
     expect(blockedMarket.blockedByIslandId).toBe('market');
 
-    const blockedStation = resolveMovement(0, 2.2, 0, 2.7, initialUnlocked);
+    const blockedStation = resolveMovement(1400, 1305, 1400, 1345, initialUnlocked, 1);
     expect(blockedStation.moved).toBe(false);
     expect(blockedStation.blockedByIslandId).toBe('station');
 
+    // Once unlocked, Market, Enoden Station, sandy cove & wooden ocean pier open up (while deep ocean stays blocked)
     const afterUnlock = new Set(['plaza', 'library', 'cafe', 'market', 'station']);
-    expect(evaluateWalkable(3.4, 0, afterUnlock).walkable).toBe(true);
-    expect(detectEnteredPortal(4.6, 0, afterUnlock)).toBe('market');
-    expect(detectEnteredPortal(0, 4.4, afterUnlock)).toBe('station');
-    expect(detectCurrentDistrict(4.2, 0)).toBe('market');
-    expect(detectCurrentDistrict(0, 4.2)).toBe('station');
-    expect(detectCurrentDistrict(0, 0)).toBe('plaza');
+    expect(evaluateWalkable(2240, 1020, afterUnlock, 3).walkable).toBe(true);
+    expect(detectEnteredPortal(2240, 1020, afterUnlock)).toBe('market');
+    expect(detectEnteredPortal(1320, 1495, afterUnlock)).toBe('station');
+    expect(evaluateWalkable(1890, 1820, afterUnlock, 3).walkable).toBe(true); // wooden ocean pier
+    expect(evaluateWalkable(1500, 1840, afterUnlock, 3).walkable).toBe(false); // deep ocean water
+    expect(detectCurrentDistrict(2240, 1020)).toBe('market');
+    expect(detectCurrentDistrict(1320, 1495)).toBe('station');
+    expect(detectCurrentDistrict(1400, 1020)).toBe('plaza');
   });
 });
 
