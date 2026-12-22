@@ -1,13 +1,10 @@
 import { BRIDGES, ISLANDS } from '../data/worldConfig.js';
 
+export const PORTAL_TRIGGER_RADIUS = 2.35;
+
 /**
  * Checks whether a world XZ coordinate lies on a walkable island or bridge,
  * respecting locked Mario 64-style Star Gates.
- *
- * @param {number} x
- * @param {number} z
- * @param {Set<string>|string[]} unlockedIslandIds
- * @returns {{ walkable: boolean, blockedByIslandId: string|null }}
  */
 export function evaluateWalkable(x, z, unlockedIslandIds) {
   const unlockedSet =
@@ -35,7 +32,7 @@ export function evaluateWalkable(x, z, unlockedIslandIds) {
       return { walkable: true, blockedByIslandId: null };
     }
 
-    // Allow walking right up to the Star Gate on the Plaza side so players can inspect it!
+    // Allow walking right up to the Star Gate on the Plaza side so players can inspect it
     if (bridge.gatePos) {
       if (bridge.targetIslandId === 'market' && x < bridge.gatePos.x - 0.8) {
         return { walkable: true, blockedByIslandId: null };
@@ -52,8 +49,7 @@ export function evaluateWalkable(x, z, unlockedIslandIds) {
 }
 
 /**
- * Attempts to move from (fromX, fromZ) to (toX, toZ) with clean axis sliding
- * so the character glides along railings and stops gently at locked Star Gates.
+ * Smooth axis-sliding collision along island edges and locked Star Gates.
  */
 export function resolveMovement(fromX, fromZ, toX, toZ, unlockedIslandIds) {
   const direct = evaluateWalkable(toX, toZ, unlockedIslandIds);
@@ -61,7 +57,6 @@ export function resolveMovement(fromX, fromZ, toX, toZ, unlockedIslandIds) {
     return { x: toX, z: toZ, moved: true, blockedByIslandId: null };
   }
 
-  // Try sliding along X only when X actually changes
   if (toX !== fromX) {
     const slideX = evaluateWalkable(toX, fromZ, unlockedIslandIds);
     if (slideX.walkable) {
@@ -69,7 +64,6 @@ export function resolveMovement(fromX, fromZ, toX, toZ, unlockedIslandIds) {
     }
   }
 
-  // Try sliding along Z only when Z actually changes
   if (toZ !== fromZ) {
     const slideZ = evaluateWalkable(fromX, toZ, unlockedIslandIds);
     if (slideZ.walkable) {
@@ -81,7 +75,25 @@ export function resolveMovement(fromX, fromZ, toX, toZ, unlockedIslandIds) {
 }
 
 /**
- * Returns the nearest island ID (or 'plaza' while on bridges near center).
+ * Detects whether the player stepped onto an unlocked satellite island's glowing entrance portal.
+ */
+export function detectEnteredPortal(x, z, unlockedIslandIds) {
+  const unlockedSet =
+    unlockedIslandIds instanceof Set ? unlockedIslandIds : new Set(unlockedIslandIds || []);
+
+  for (const island of ISLANDS) {
+    if (!island.portalPos || !unlockedSet.has(island.id)) continue;
+    const dx = x - island.portalPos.x;
+    const dz = z - island.portalPos.z;
+    if (dx * dx + dz * dz <= PORTAL_TRIGGER_RADIUS * PORTAL_TRIGGER_RADIUS) {
+      return island.id;
+    }
+  }
+  return null;
+}
+
+/**
+ * Returns the current island ID (or 'plaza' while in the hub/bridges).
  */
 export function detectCurrentIsland(x, z) {
   for (const island of ISLANDS) {

@@ -1,4 +1,4 @@
-import { ISLAND_BY_ID } from '../data/worldConfig.js';
+import { ISLAND_BY_ID, SCENE_IMAGES } from '../data/worldConfig.js';
 import { KANA_ROWS, PHRASES, PHRASE_BY_ID, STUDY_MODULES } from '../data/japaneseContent.js';
 import { escapeHtml, formatJapaneseHtml } from '../engine/japaneseFormatter.js';
 
@@ -13,33 +13,37 @@ export class LibraryController {
     this.onSaveNote = onSaveNote;
     this.onClose = onClose;
 
-    this.activeTab = 'study'; // 'study' | 'kana' | 'archive'
-    this.kanaScript = 'hiragana'; // 'hiragana' | 'katakana'
+    this.activeTab = 'study';
+    this.kanaScript = 'hiragana';
     this.archiveFilter = 'all';
     this.archiveSearch = '';
     this.flashcardMode = false;
     this.flashcardIndex = 0;
     this.flashcardFlipped = false;
     this.openState = false;
+    this.openedFromPortal = false;
   }
 
   isOpen() {
     return this.openState;
   }
 
-  open(initialTab = 'study') {
+  open(initialTab = 'study', { fromPortal = false } = {}) {
     this.activeTab = initialTab;
     this.flashcardMode = false;
     this.openState = true;
+    this.openedFromPortal = fromPortal;
     this.backdropEl.classList.remove('hidden');
     this.render();
   }
 
   close() {
+    const wasPortal = this.openedFromPortal;
     this.audio.stopSpeech();
     this.openState = false;
+    this.openedFromPortal = false;
     this.backdropEl.classList.add('hidden');
-    this.onClose?.();
+    this.onClose?.({ fromPortal: wasPortal });
   }
 
   render() {
@@ -56,12 +60,17 @@ export class LibraryController {
           : this._renderArchiveTab(state);
 
     this.contentEl.innerHTML = `
-      <div class="library-header">
-        <div class="library-title-group">
-          <h2>📚 Sky Library &amp; Learning Archive</h2>
-          <p>Study core Japanese patterns, practice Kana pronunciation, and archive everything you learn.</p>
+      <div class="library-hero" style="background-image:url('${SCENE_IMAGES.library}')">
+        <div class="library-hero-scrim"></div>
+        <div class="library-hero-content">
+          <div>
+            <h2>📚 Sky Library &amp; Learning Archive</h2>
+            <p>Study core Japanese patterns, tap Kana to hear pronunciation, and review archived phrases.</p>
+          </div>
+          <button type="button" class="scene-back-btn" data-lib-action="close" id="btn-close-library">
+            ← Sky Hub
+          </button>
         </div>
-        <button type="button" class="close-btn" data-lib-action="close" id="btn-close-library" aria-label="Close Sky Library">✕</button>
       </div>
 
       <div class="library-tabs" role="tablist">
@@ -139,7 +148,7 @@ export class LibraryController {
             Katakana (カタカナ)
           </button>
         </div>
-        <span style="font-size:0.84rem;color:var(--ink-secondary);">Click any character to hear its native Japanese sound.</span>
+        <span style="font-size:0.84rem;color:var(--ink-secondary);">Click any character to hear its Japanese pronunciation.</span>
       </div>
 
       <div class="kana-grid">
@@ -188,7 +197,7 @@ export class LibraryController {
       return `
         <div class="empty-archive">
           <h3>Your Learning Archive is Ready!</h3>
-          <p>Talk with NPCs on Central Hub Plaza or Matcha Café to automatically archive Japanese phrases, grammar notes, and audio flashcards here.</p>
+          <p>Step into Matcha Café across the West bridge to practice your first phrases—everything you learn is archived here automatically.</p>
           <button type="button" class="primary-btn" data-lib-tab="study">Browse Study Guides First</button>
         </div>
       `;
@@ -203,7 +212,7 @@ export class LibraryController {
       return `
         <div class="flashcard-stage">
           <div style="display:flex;justify-content:space-between;align-items:center;width:min(560px,100%);">
-            <button type="button" class="secondary-btn" data-lib-action="exit-flashcards">← Back to Archive List</button>
+            <button type="button" class="secondary-btn" data-lib-action="exit-flashcards">← Back to Archive</button>
             <span style="font-size:0.84rem;font-weight:700;color:var(--ink-secondary);">Card ${idx + 1} of ${archivedAll.length}</span>
           </div>
 
@@ -218,7 +227,7 @@ export class LibraryController {
                     <p style="margin:8px 0 0;font-size:0.84rem;color:var(--ink-secondary);line-height:1.45;">${escapeHtml(card.grammarNote)}</p>
                   </div>
                 `
-                : `<p style="margin-top:16px;font-size:0.82rem;color:var(--ink-muted);">Click card to reveal English meaning &amp; grammar note</p>`
+                : `<p style="margin-top:16px;font-size:0.82rem;color:var(--ink-muted);">Click card to reveal meaning &amp; grammar tip</p>`
             }
           </div>
 
@@ -237,7 +246,6 @@ export class LibraryController {
     const filtered = this._getFilteredArchivePhrases(state);
     const filterButtons = [
       { id: 'all', label: `All (${archivedAll.length})` },
-      { id: 'plaza', label: '⛩️ Plaza' },
       { id: 'cafe', label: '🍵 Café' },
       { id: 'market', label: '🏮 Market' },
       { id: 'station', label: '🚆 Station' },
@@ -293,7 +301,7 @@ export class LibraryController {
                         type="text"
                         class="archive-note-input"
                         data-note-phrase="${phrase.id}"
-                        placeholder="Add your own memory tip or study note (auto-saved)..."
+                        placeholder="Add your own study note (auto-saved)..."
                         value="${escapeHtml(note)}"
                       />
                     </article>
@@ -334,17 +342,14 @@ export class LibraryController {
 
     this.contentEl.querySelectorAll('[data-speak-kana]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const ch = btn.dataset.speakKana;
-        this.audio.speakJapanese(ch, { enabled: true, rateMode: state.speechRate });
+        this.audio.speakJapanese(btn.dataset.speakKana, { enabled: true, rateMode: state.speechRate });
       });
     });
 
     this.contentEl.querySelectorAll('[data-speak-phrase]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const phrase = PHRASE_BY_ID[btn.dataset.speakPhrase];
-        if (phrase) {
-          this.audio.speakJapanese(phrase.jp, { enabled: true, rateMode: state.speechRate });
-        }
+        if (phrase) this.audio.speakJapanese(phrase.jp, { enabled: true, rateMode: state.speechRate });
       });
     });
 

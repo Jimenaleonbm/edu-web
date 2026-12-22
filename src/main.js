@@ -1,14 +1,16 @@
 import './styles/main.css';
 import {
   AVATAR_PRESETS,
+  HUB_NPCS,
   ISLANDS,
   ISLAND_BY_ID,
-  NPC_BY_ID,
   TOTAL_COLLECTABLE_STARS,
 } from './data/worldConfig.js';
+import { getGuideHanaMessage } from './data/japaneseContent.js';
 import {
   archivePhrases,
   getIslandStars,
+  getNextObjective,
   getTotalStars,
   isIslandUnlocked,
   loadState,
@@ -19,50 +21,54 @@ import {
   setArchiveNote,
   toggleMasteredPhrase,
 } from './engine/gameState.js';
+import { escapeHtml, formatJapaneseHtml } from './engine/japaneseFormatter.js';
 import { audioEngine } from './engine/audioEngine.js';
 import { SkyWorld } from './world/SkyWorld.js';
-import { DialogueController } from './ui/DialogueController.js';
+import { SceneController } from './ui/SceneController.js';
 import { LibraryController } from './ui/LibraryController.js';
+import { renderCharacterPortraitSvg } from './ui/portraitRenderer.js';
 
 let state = loadState();
 let currentIslandId = 'plaza';
 let nearbyNpcId = null;
+let guideOpen = false;
+let pendingCelebrateIslands = [];
+let transitioning = false;
 
-// DOM references
+// DOM refs
 const worldCanvasEl = document.getElementById('world-canvas');
 const hudEl = document.getElementById('hud');
-const warpBarEl = document.getElementById('warp-bar');
+const sceneFadeEl = document.getElementById('scene-fade');
 const interactPromptEl = document.getElementById('interact-prompt');
 const interactLabelEl = document.getElementById('interact-label');
 const btnInteractNow = document.getElementById('btn-interact-now');
+const guideCardEl = document.getElementById('guide-card');
 const toastContainerEl = document.getElementById('toast-container');
 
 const welcomeOverlayEl = document.getElementById('welcome-overlay');
-const avatarPickerEl = document.getElementById('avatar-picker');
-const welcomeScriptPickerEl = document.getElementById('welcome-script-picker');
 const btnStartAdventure = document.getElementById('btn-start-adventure');
 
-const dialogueSheetEl = document.getElementById('dialogue-sheet');
+const islandSceneEl = document.getElementById('island-scene');
 const libraryModalEl = document.getElementById('library-modal');
 const libraryContentEl = document.getElementById('library-content');
 
-const settingsModalEl = document.getElementById('settings-modal');
-const settingsAvatarPickerEl = document.getElementById('settings-avatar-picker');
-const btnSettings = document.getElementById('btn-settings');
-const btnCloseSettings = document.getElementById('btn-close-settings');
-const btnResetProgress = document.getElementById('btn-reset-progress');
-
+const hudIslandBadge = document.getElementById('hud-island-badge');
 const hudIslandIcon = document.getElementById('hud-island-icon');
 const hudIslandName = document.getElementById('hud-island-name');
-const hudIslandSub = document.getElementById('hud-island-sub');
+const fastTravelPopoverEl = document.getElementById('fast-travel-popover');
 const hudStarCount = document.getElementById('hud-star-count');
-const hudArchiveCount = document.getElementById('hud-archive-count');
+const btnNextObjective = document.getElementById('btn-next-objective');
+const nextObjectiveLabel = document.getElementById('next-objective-label');
+
 const btnOpenArchive = document.getElementById('btn-open-archive');
-const hudScriptToggleEl = document.getElementById('hud-script-toggle');
+const hudArchiveCount = document.getElementById('hud-archive-count');
+const btnMenu = document.getElementById('btn-menu');
+const menuPopoverEl = document.getElementById('menu-popover');
+const menuScriptToggleEl = document.getElementById('menu-script-toggle');
 const btnSpeechSpeed = document.getElementById('btn-speech-speed');
-const speechSpeedLabel = document.getElementById('speech-speed-label');
 const btnAudioMute = document.getElementById('btn-audio-mute');
-const audioMuteLabel = document.getElementById('audio-mute-label');
+const menuAvatarPickerEl = document.getElementById('menu-avatar-picker');
+const btnResetProgress = document.getElementById('btn-reset-progress');
 
 function persist(nextState) {
   state = nextState;
@@ -74,9 +80,27 @@ function showToast(message, variant = 'default') {
   el.className = `toast ${variant}`;
   el.textContent = message;
   toastContainerEl.appendChild(el);
+  setTimeout(() => el.remove(), 3400);
+}
+
+function closePopovers() {
+  fastTravelPopoverEl.classList.add('hidden');
+  menuPopoverEl.classList.add('hidden');
+  hudIslandBadge.setAttribute('aria-expanded', 'false');
+  btnMenu.setAttribute('aria-expanded', 'false');
+}
+
+function withFadeTransition(callback) {
+  if (transitioning) return;
+  transitioning = true;
+  sceneFadeEl.classList.add('active');
   setTimeout(() => {
-    el.remove();
-  }, 3400);
+    callback();
+    setTimeout(() => {
+      sceneFadeEl.classList.remove('active');
+      transitioning = false;
+    }, 80);
+  }, 240);
 }
 
 // =========================================================================
@@ -84,7 +108,7 @@ function showToast(message, variant = 'default') {
 // =========================================================================
 let world;
 
-const dialogue = new DialogueController(dialogueSheetEl, {
+const islandScene = new SceneController(islandSceneEl, {
   getState: () => state,
   audio: audioEngine,
   onUpdateSettings: (patch) => {
@@ -95,31 +119,35 @@ const dialogue = new DialogueController(dialogueSheetEl, {
     persist(archivePhrases(state, phraseIds));
     renderHud();
   },
-  onComplete: ({ npcId, mistakes, hintsUsed, phraseIds }) => {
-    const res = recordScenarioCompletion(state, { npcId, mistakes, hintsUsed, phraseIds });
+  onComplete: ({ scenarioId, mistakes, hintsUsed, phraseIds }) => {
+    const res = recordScenarioCompletion(state, { scenarioId, mistakes, hintsUsed, phraseIds });
     persist(res.state);
-    const unlockedIds = res.newlyUnlockedIslands.map((i) => i.id);
-    world.syncProgress(state, unlockedIds);
-    renderHud();
-    renderWarpBar();
-
     if (res.newlyUnlockedIslands.length > 0) {
-      audioEngine.playStarUnlock(state.sfxEnabled);
-      res.newlyUnlockedIslands.forEach((isl) => {
-        showToast(`★ Star Gate Unlocked! ${isl.name} bridge is now open!`, 'celebration');
-      });
+      pendingCelebrateIslands.push(...res.newlyUnlockedIslands.map((i) => i.id));
     }
+    renderHud();
     return res;
   },
-  onClose: () => {
-    world.setInputEnabled(true);
-    updateInteractPrompt();
-  },
-  onWarpToIsland: (islandId) => {
-    if (world.warpToIsland(islandId)) {
-      audioEngine.playWarp(state.sfxEnabled);
-      renderWarpBar();
-    }
+  onExit: (islandId) => {
+    withFadeTransition(() => {
+      hudEl.classList.remove('hidden');
+      if (islandId) world.returnFromIsland(islandId);
+      const celebrate = [...pendingCelebrateIslands];
+      pendingCelebrateIslands = [];
+      const objective = getNextObjective(state);
+      world.syncProgress(state, objective, celebrate);
+      world.setInputEnabled(true);
+      renderHud();
+      updateInteractPrompt();
+
+      if (celebrate.length > 0) {
+        audioEngine.playStarUnlock(state.sfxEnabled);
+        celebrate.forEach((id) => {
+          const isl = ISLAND_BY_ID[id];
+          if (isl) showToast(`★ Star Gate Unlocked! ${isl.name} bridge is now open!`, 'celebration');
+        });
+      }
+    });
   },
 });
 
@@ -136,11 +164,21 @@ const library = new LibraryController(libraryModalEl, libraryContentEl, {
   onSaveNote: (phraseId, note) => {
     persist(setArchiveNote(state, phraseId, note));
   },
-  onClose: () => {
-    if (state.started && !dialogue.isOpen()) {
-      world.setInputEnabled(true);
+  onClose: ({ fromPortal } = {}) => {
+    if (fromPortal) {
+      withFadeTransition(() => {
+        hudEl.classList.remove('hidden');
+        world.returnFromIsland('library');
+        world.setInputEnabled(true);
+        renderHud();
+        updateInteractPrompt();
+      });
+    } else {
+      if (state.started && !islandScene.isOpen() && !guideOpen) {
+        world.setInputEnabled(true);
+      }
+      renderHud();
     }
-    renderHud();
   },
 });
 
@@ -151,14 +189,16 @@ world = new SkyWorld(worldCanvasEl, {
   onIslandChange: (islandId) => {
     currentIslandId = islandId;
     renderHud();
-    renderWarpBar();
   },
   onNearbyNpcChange: (npcId) => {
     nearbyNpcId = npcId;
     updateInteractPrompt();
   },
-  onNpcInteract: (npcId) => {
-    openNpcInteraction(npcId);
+  onNpcInteract: () => {
+    openGuideHana();
+  },
+  onEnterIslandScene: (islandId) => {
+    enterIslandScene(islandId);
   },
   onGateBlocked: (islandId) => {
     const island = ISLAND_BY_ID[islandId];
@@ -166,7 +206,7 @@ world = new SkyWorld(worldCanvasEl, {
     audioEngine.playBlocked(state.sfxEnabled);
     const need = Math.max(0, island.requiredStars - getTotalStars(state));
     showToast(
-      `🔒 ${island.name} needs ★ ${island.requiredStars} (${need} more ${need === 1 ? 'Star' : 'Stars'})!`
+      `🔒 ${island.name} needs ★ ${island.requiredStars} (${need} more ${need === 1 ? 'Star' : 'Stars'})`
     );
   },
   onPlayerStep: () => {
@@ -175,132 +215,191 @@ world = new SkyWorld(worldCanvasEl, {
 });
 
 world.setAvatar(state.avatarId);
-world.syncProgress(state);
+world.syncProgress(state, getNextObjective(state));
 
-function openNpcInteraction(npcId) {
-  const npc = NPC_BY_ID[npcId];
-  if (!npc) return;
-
-  audioEngine.playOpenDialogue(state.sfxEnabled);
+function enterIslandScene(islandId) {
+  const island = ISLAND_BY_ID[islandId];
+  if (!island || !isIslandUnlocked(islandId, state)) return;
+  closePopovers();
+  closeGuideHana();
   world.setInputEnabled(false);
   interactPromptEl.classList.add('hidden');
+  audioEngine.playWarp(state.sfxEnabled);
 
-  if (npc.role === 'study') {
-    library.open('study');
-  } else if (npc.role === 'archive') {
-    library.open('archive');
-  } else {
-    dialogue.open(npcId);
+  withFadeTransition(() => {
+    hudEl.classList.add('hidden');
+    if (island.type === 'library') {
+      const startTab = (state.archivedPhraseIds || []).length > 0 ? 'archive' : 'study';
+      library.open(startTab, { fromPortal: true });
+    } else {
+      islandScene.openIsland(islandId, 'main');
+    }
+  });
+}
+
+// =========================================================================
+// GUIDE HANA QUICK INSTRUCTION CARD
+// =========================================================================
+function openGuideHana() {
+  if (islandScene.isOpen() || library.isOpen()) return;
+  closePopovers();
+  guideOpen = true;
+  world.setInputEnabled(false);
+  world.setTalkFocus(true);
+  interactPromptEl.classList.add('hidden');
+  audioEngine.playOpenDialogue(state.sfxEnabled);
+
+  const hana = HUB_NPCS[0];
+  const tip = getGuideHanaMessage(getTotalStars(state));
+
+  guideCardEl.innerHTML = `
+    <div class="guide-card-row">
+      <div class="guide-portrait-wrap">
+        ${renderCharacterPortraitSvg(hana.appearance, { expression: 'happy' })}
+      </div>
+      <div style="flex:1;min-width:0;">
+        <div class="scene-speaker-chip" style="color:${hana.appearance.outfit}">Hana • Sky Guide</div>
+        ${formatJapaneseHtml(tip.jp, state.scriptMode)}
+        <div class="en-translation">${escapeHtml(tip.jp.en)}</div>
+      </div>
+    </div>
+    <div class="guide-actions">
+      <button type="button" class="secondary-btn" id="btn-guide-close">Got it</button>
+      <button type="button" class="primary-btn" id="btn-guide-go">${escapeHtml(tip.ctaLabel)}</button>
+    </div>
+  `;
+  guideCardEl.classList.remove('hidden');
+
+  audioEngine.speakJapanese(tip.jp, { enabled: state.audioEnabled, rateMode: state.speechRate });
+
+  document.getElementById('btn-guide-close')?.addEventListener('click', () => {
+    closeGuideHana();
+  });
+
+  document.getElementById('btn-guide-go')?.addEventListener('click', () => {
+    closeGuideHana();
+    world.walkToIslandPortal(tip.ctaIslandId);
+  });
+}
+
+function closeGuideHana() {
+  if (!guideOpen) return;
+  guideOpen = false;
+  audioEngine.stopSpeech();
+  guideCardEl.classList.add('hidden');
+  guideCardEl.innerHTML = '';
+  world.setTalkFocus(false);
+  if (state.started && !islandScene.isOpen() && !library.isOpen()) {
+    world.setInputEnabled(true);
+    updateInteractPrompt();
   }
 }
 
 // =========================================================================
-// RENDERERS (WELCOME, HUD, WARP BAR, SETTINGS)
+// RENDERERS (START SCREEN, MINIMAL HUD, FAST TRAVEL & MENU POPOVERS)
 // =========================================================================
-function renderAvatarPicker(containerEl, onSelect) {
-  containerEl.innerHTML = AVATAR_PRESETS.map(
-    (preset) => `
-      <button type="button" class="avatar-card ${state.avatarId === preset.id ? 'active' : ''}" data-avatar-id="${preset.id}">
-        <div class="avatar-swatch" style="background:${preset.outfit};border-color:${preset.accent}">
-          ${preset.jpName.charAt(0)}
-        </div>
-        <strong>${preset.name}</strong>
-        <span>${preset.tagline}</span>
-      </button>
-    `
-  ).join('');
-
-  containerEl.querySelectorAll('[data-avatar-id]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      onSelect(btn.dataset.avatarId);
-    });
-  });
-}
-
 function renderWelcome() {
-  renderAvatarPicker(avatarPickerEl, (avatarId) => {
-    persist({ ...state, avatarId });
-    world.setAvatar(avatarId);
-    renderWelcome();
-  });
-
-  welcomeScriptPickerEl.querySelectorAll('[data-script]').forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset.script === state.scriptMode);
-  });
-
   const earned = getTotalStars(state);
   btnStartAdventure.textContent =
-    earned > 0 ? `Continue Journey (★ ${earned} / ${TOTAL_COLLECTABLE_STARS})` : 'Begin Adventure';
+    earned > 0 ? `Continue (★ ${earned} / ${TOTAL_COLLECTABLE_STARS})` : 'Play';
 }
 
 function renderHud() {
   const island = ISLAND_BY_ID[currentIslandId] || ISLAND_BY_ID.plaza;
   hudIslandIcon.textContent = island.icon;
   hudIslandName.textContent = island.name;
-  hudIslandSub.textContent = island.jpName;
 
   hudStarCount.textContent = String(getTotalStars(state));
-  hudArchiveCount.textContent = String((state.archivedPhraseIds || []).length);
 
-  hudScriptToggleEl.querySelectorAll('[data-script]').forEach((btn) => {
+  const archivedCount = (state.archivedPhraseIds || []).length;
+  hudArchiveCount.textContent = String(archivedCount);
+  hudArchiveCount.classList.toggle('hidden', archivedCount === 0);
+
+  const objective = getNextObjective(state);
+  nextObjectiveLabel.textContent = `Next: ${objective.label}`;
+
+  // Sync Menu popover controls
+  menuScriptToggleEl.querySelectorAll('[data-script]').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.script === state.scriptMode);
   });
+  btnSpeechSpeed.textContent = state.speechRate === 'slow' ? '🐢 Voice: Slow' : '🔊 Voice: 1x';
+  btnAudioMute.textContent = state.audioEnabled ? 'Audio: On' : 'Audio: Muted';
 
-  speechSpeedLabel.textContent = state.speechRate === 'slow' ? '🐢 Slow' : '🔊 1x';
-  audioMuteLabel.textContent = state.audioEnabled ? 'Audio On' : 'Muted';
+  renderFastTravelPopover();
+  renderMenuAvatarPicker();
 }
 
-function renderWarpBar() {
-  warpBarEl.innerHTML = ISLANDS.map((island) => {
-    const unlocked = isIslandUnlocked(island.id, state);
-    const active = currentIslandId === island.id;
-    const stars = getIslandStars(island.id, state);
-
-    let trailing = '';
+function renderFastTravelPopover() {
+  fastTravelPopoverEl.innerHTML = ISLANDS.map((isl) => {
+    const unlocked = isIslandUnlocked(isl.id, state);
+    let badge = '';
     if (!unlocked) {
-      trailing = `<span class="warp-lock-tag">🔒 ★${island.requiredStars}</span>`;
-    } else if (island.type === 'library') {
-      trailing = `<span style="font-size:0.72rem;opacity:0.75;">Open</span>`;
+      badge = `<span class="fast-travel-lock">🔒 ★${isl.requiredStars}</span>`;
+    } else if (isl.type === 'scenario') {
+      const st = getIslandStars(isl.id, state);
+      badge = `<span class="fast-travel-tag">★ ${st.earned}/${st.total}</span>`;
+    } else if (isl.type === 'library') {
+      badge = `<span style="font-size:0.74rem;color:var(--accent-sky);">Always Open</span>`;
     } else {
-      trailing = `<span class="warp-star-tag">★ ${stars.earned}/${stars.total}</span>`;
+      badge = `<span style="font-size:0.74rem;color:var(--ink-muted);">Hub</span>`;
     }
-
     return `
-      <button type="button" class="warp-pill ${active ? 'active' : ''} ${unlocked ? '' : 'locked'}" data-warp-id="${island.id}" id="warp-${island.id}">
-        <span>${island.icon}</span>
-        <span>${island.name}</span>
-        ${trailing}
+      <button type="button" class="fast-travel-item ${unlocked ? '' : 'locked'}" data-travel-id="${isl.id}" id="travel-${isl.id}">
+        <span>${isl.icon} ${escapeHtml(isl.name)}</span>
+        ${badge}
       </button>
     `;
   }).join('');
 
-  warpBarEl.querySelectorAll('[data-warp-id]').forEach((btn) => {
+  fastTravelPopoverEl.querySelectorAll('[data-travel-id]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      if (dialogue.isOpen() || library.isOpen()) return;
-      const targetId = btn.dataset.warpId;
-      if (world.warpToIsland(targetId)) {
+      const targetId = btn.dataset.travelId;
+      closePopovers();
+      if (!isIslandUnlocked(targetId, state)) {
+        const isl = ISLAND_BY_ID[targetId];
+        audioEngine.playBlocked(state.sfxEnabled);
+        showToast(`🔒 ${isl.name} unlocks at ★ ${isl.requiredStars}!`);
+        return;
+      }
+      if (targetId === 'plaza') {
+        world.warpToIsland('plaza');
         audioEngine.playWarp(state.sfxEnabled);
-        renderWarpBar();
+      } else {
+        enterIslandScene(targetId);
       }
     });
   });
 }
 
+function renderMenuAvatarPicker() {
+  menuAvatarPickerEl.innerHTML = AVATAR_PRESETS.map(
+    (preset) => `
+      <button type="button" class="avatar-card ${state.avatarId === preset.id ? 'active' : ''}" data-avatar-id="${preset.id}">
+        <div class="avatar-swatch" style="background:${preset.outfit};border-color:${preset.accent}">
+          ${preset.jpName.charAt(0)}
+        </div>
+        <strong>${preset.name}</strong>
+      </button>
+    `
+  ).join('');
+
+  menuAvatarPickerEl.querySelectorAll('[data-avatar-id]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const avatarId = btn.dataset.avatarId;
+      persist({ ...state, avatarId });
+      world.setAvatar(avatarId);
+      renderMenuAvatarPicker();
+      showToast(`Switched traveler to ${AVATAR_PRESETS.find((a) => a.id === avatarId)?.name}!`);
+    });
+  });
+}
+
 function updateInteractPrompt() {
-  if (!state.started || !nearbyNpcId || dialogue.isOpen() || library.isOpen()) {
+  if (!state.started || !nearbyNpcId || guideOpen || islandScene.isOpen() || library.isOpen()) {
     interactPromptEl.classList.add('hidden');
     return;
   }
-  const npc = NPC_BY_ID[nearbyNpcId];
-  if (!npc) return;
-
-  const verb =
-    npc.role === 'study'
-      ? `Study with ${npc.name}`
-      : npc.role === 'archive'
-        ? `Open Archive with ${npc.name}`
-        : `Talk to ${npc.name}`;
-  interactLabelEl.textContent = verb;
+  interactLabelEl.textContent = 'Ask Hana for Directions';
   interactPromptEl.classList.remove('hidden');
 }
 
@@ -308,39 +407,74 @@ function startExperience() {
   persist({ ...state, started: true });
   welcomeOverlayEl.classList.add('hidden');
   hudEl.classList.remove('hidden');
-  warpBarEl.classList.remove('hidden');
   world.setPreviewMode(false);
   world.setInputEnabled(true);
+  const objective = getNextObjective(state);
+  world.syncProgress(state, objective);
   renderHud();
-  renderWarpBar();
   updateInteractPrompt();
-  showToast('Welcome to KotoSky! Talk to Hana or visit the Sky Library (North) & Café (West).');
 }
 
 // =========================================================================
-// UI EVENT WIRING
+// EVENT WIRING
 // =========================================================================
-welcomeScriptPickerEl.querySelectorAll('[data-script]').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    persist({ ...state, scriptMode: btn.dataset.script });
-    renderWelcome();
-  });
-});
-
 btnStartAdventure.addEventListener('click', () => {
   audioEngine.playOpenDialogue(state.sfxEnabled);
   startExperience();
 });
 
 btnInteractNow.addEventListener('click', () => {
-  if (nearbyNpcId) openNpcInteraction(nearbyNpcId);
+  if (nearbyNpcId) openGuideHana();
 });
 
-hudScriptToggleEl.querySelectorAll('[data-script]').forEach((btn) => {
+hudIslandBadge.addEventListener('click', (e) => {
+  e.stopPropagation();
+  const isHidden = fastTravelPopoverEl.classList.contains('hidden');
+  closePopovers();
+  if (isHidden) {
+    fastTravelPopoverEl.classList.remove('hidden');
+    hudIslandBadge.setAttribute('aria-expanded', 'true');
+  }
+});
+
+btnMenu.addEventListener('click', (e) => {
+  e.stopPropagation();
+  const isHidden = menuPopoverEl.classList.contains('hidden');
+  closePopovers();
+  if (isHidden) {
+    menuPopoverEl.classList.remove('hidden');
+    btnMenu.setAttribute('aria-expanded', 'true');
+  }
+});
+
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('.popover-anchor')) {
+    closePopovers();
+  }
+});
+
+btnNextObjective.addEventListener('click', () => {
+  closePopovers();
+  closeGuideHana();
+  const obj = getNextObjective(state);
+  if (obj?.targetIslandId) {
+    world.walkToIslandPortal(obj.targetIslandId);
+  }
+});
+
+btnOpenArchive.addEventListener('click', () => {
+  closePopovers();
+  closeGuideHana();
+  if (islandScene.isOpen()) return;
+  world.setInputEnabled(false);
+  library.open((state.archivedPhraseIds || []).length > 0 ? 'archive' : 'study', { fromPortal: false });
+});
+
+menuScriptToggleEl.querySelectorAll('[data-script]').forEach((btn) => {
   btn.addEventListener('click', () => {
     persist({ ...state, scriptMode: btn.dataset.script });
     renderHud();
-    if (dialogue.isOpen()) dialogue.render();
+    if (islandScene.isOpen()) islandScene.render();
     if (library.isOpen()) library.render();
   });
 });
@@ -349,7 +483,6 @@ btnSpeechSpeed.addEventListener('click', () => {
   const nextRate = state.speechRate === 'normal' ? 'slow' : 'normal';
   persist({ ...state, speechRate: nextRate });
   renderHud();
-  showToast(nextRate === 'slow' ? '🐢 Japanese voice set to Slow (0.68x)' : '🔊 Japanese voice set to Normal (1x)');
 });
 
 btnAudioMute.addEventListener('click', () => {
@@ -359,57 +492,23 @@ btnAudioMute.addEventListener('click', () => {
   renderHud();
 });
 
-btnOpenArchive.addEventListener('click', () => {
-  if (dialogue.isOpen()) return;
-  world.setInputEnabled(false);
-  library.open((state.archivedPhraseIds || []).length > 0 ? 'archive' : 'study');
-});
-
-btnSettings.addEventListener('click', () => {
-  if (dialogue.isOpen() || library.isOpen()) return;
-  world.setInputEnabled(false);
-  renderAvatarPicker(settingsAvatarPickerEl, (avatarId) => {
-    persist({ ...state, avatarId });
-    world.setAvatar(avatarId);
-    renderAvatarPicker(settingsAvatarPickerEl, () => {});
-    settingsModalEl.classList.add('hidden');
-    world.setInputEnabled(true);
-    showToast('Avatar updated!');
-  });
-  settingsModalEl.classList.remove('hidden');
-});
-
-btnCloseSettings.addEventListener('click', () => {
-  settingsModalEl.classList.add('hidden');
-  if (state.started) world.setInputEnabled(true);
-});
-
 btnResetProgress.addEventListener('click', () => {
   state = resetState();
+  closePopovers();
   world.setAvatar(state.avatarId);
-  world.syncProgress(state);
+  world.syncProgress(state, getNextObjective(state));
   world.warpToIsland('plaza');
-  settingsModalEl.classList.add('hidden');
   renderHud();
-  renderWarpBar();
-  world.setInputEnabled(true);
-  showToast('All progress reset — fresh journey started!');
+  showToast('Progress reset — ready for a fresh journey!');
 });
 
-// Close modals on Escape key
 window.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
-  if (library.isOpen()) {
-    library.close();
-  } else if (dialogue.isOpen()) {
-    dialogue.close();
-  } else if (!settingsModalEl.classList.contains('hidden')) {
-    settingsModalEl.classList.add('hidden');
-    if (state.started) world.setInputEnabled(true);
-  }
+  closePopovers();
+  if (library.isOpen()) library.close();
+  else if (guideOpen) closeGuideHana();
+  else if (islandScene.isOpen()) islandScene.close();
 });
 
-// Initial welcome render
 renderWelcome();
 renderHud();
-renderWarpBar();

@@ -1,20 +1,17 @@
 # KotoSky (コトスカイ)
 
-An interactive 3D floating sky-archipelago built with **Vite**, **Vanilla JavaScript**, and **Three.js** where learners walk between themed islands, practice real Japanese conversations, unlock new bridges via **Mario 64-style Star Gates**, and study or archive phrases in an always-open **Sky Library**.
+A cozy 3D floating sky-archipelago built with **Vite**, **Vanilla JavaScript**, and **Three.js** where you wander across bridges, step through Mario 64-style glowing portals into illustrated Japanese conversation scenes, collect Stars to unlock new bridges, and study or archive what you learn in the **Sky Library**.
 
-## Islands & Progression (16 Collectable Stars)
-- **⛩️ Central Hub Plaza** (*Open at start*) — Polite Japanese greetings & self-introductions (4 ★).
-- **📚 Sky Library & Academy** (*Always open*) — Grammar study guides, interactive 46-character Hiragana/Katakana pronunciation chart, personal Learning Archive with notes, and Flashcard Review.
-- **🍵 Matcha Café** (*Open at start*) — Ordering drinks, recommendations, seating counters, and asking for the check (4 ★).
-- **🏮 Local Market** (*Unlocks at ★ 2*) — Asking prices, checking colors, native counters (`ひとつ・ふたつ・みっつ`), and paying by card (4 ★).
-- **🚆 Sky Station** (*Unlocks at ★ 4*) — Buying tickets (`一枚`), asking platform numbers (`何番線`), and giving/understanding directions (4 ★).
+## Core Loop & Islands (12 Collectable Stars)
+- **⛩️ Central Plaza** (*Sky Hub*) — Meet **Guide Hana** for directions, follow the golden 3D compass arrow, or click the **Next Step** pill to walk straight to your next destination.
+- **📚 Sky Library** (*Always Open*, North bridge) — Illustrated sky-library featuring Study Guides, an interactive 46-character Hiragana/Katakana pronunciation chart, your Learning Archive with personal study notes, and Flashcard Review.
+- **🍵 Matcha Café** (*Open at Start*, West bridge) — Step into the illustrated kissaten scene with **Barista Aoi** (4-turn Main Story, `3 ★`) and **Chef Mochi** (Bonus Drill, `1 ★`).
+- **🏮 Local Market** (*Unlocks at ★ 2*, East bridge) — Step into the lantern-lit shotengai stall with **Shopkeeper Taro** (`3 ★`) and **Florist Yuki** (`1 ★`).
+- **🚆 Sky Station** (*Unlocks at ★ 4*, South bridge) — Step onto the elevated rail platform with **Attendant Sato** (`3 ★`) and **Traveler Mei** (`1 ★`).
 
-## Features
-- **3-Way Instant Japanese Script Toggle**: Switch anytime between **Romaji + Kana**, **Kanji + Furigana (`<ruby>`)**, and **Pure Japanese**, plus on-demand **English translation** toggle.
-- **Guided Branching Dialogues & Sentence Builder**: Mix of polite reply choices and interactive Japanese block-ordering puzzles with hints and gentle Japanese NPC feedback.
-- **Japanese Voice & SFX**: Browser Web Speech API (`ja-JP`) playback with **Normal (1x)** and **Slow (0.68x)** speeds plus synthesized Web Audio UI & unlock effects.
-- **Controls**: `WASD` / Arrow keys, click-to-move on islands & bridges, click NPCs or press `E` / `Space` to talk, and Quick-Warp island pills.
-- **Persistence**: Automatic `localStorage` saving for avatar preset, earned Stars, unlocked Star Gates, studied guides, archived phrases, mastery flags, and personal study notes.
+## Controls & Features
+- **Cozy 3/4 Camera**: Click anywhere to walk, drag mouse to rotate camera smoothly, press `R` to recenter, or use `WASD` / Arrow keys (moves relative to current camera view).
+- **Minimal HUD**: Clickable Island badge (Fast Travel popover), Star counter, clickable **Next Step** guide pill, Library shortcut, and a single **Menu** popover for Japanese display mode (`Romaji` / `Furigana` / `日本語`), voice speed (`1x` / `Slow`), audio toggle, chibi avatar switcher, and progress reset.
 
 ## Development
 ```bash

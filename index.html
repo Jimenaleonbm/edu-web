@@ -11,7 +11,7 @@
     />
     <meta
       name="description"
-      content="Explore a stylized 3D floating sky-archipelago to practice everyday Japanese across a Central Plaza, Sky Library, Matcha Café, Local Market, and Sky Station."
+      content="Explore a cozy 3D floating sky-archipelago to practice everyday Japanese across Matcha Café, Local Market, Sky Station, and Sky Library."
     />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -22,55 +22,76 @@
   </head>
   <body>
     <div id="app">
-      <!-- 3D World Canvas Mount -->
-      <main id="world-canvas" aria-label="KotoSky 3D Japanese learning world"></main>
+      <!-- 3D Hub World Canvas -->
+      <main id="world-canvas" aria-label="KotoSky 3D floating sky hub"></main>
 
-      <!-- Live HUD Overlay (hidden during welcome screen) -->
-      <header id="hud" class="hud hidden" aria-label="Game controls and status">
+      <!-- Minimal Top HUD (zero bottom bar clutter) -->
+      <header id="hud" class="hud hidden" aria-label="Game status and navigation">
         <div class="hud-top-left">
-          <div class="hud-pill island-pill" id="hud-island-badge">
-            <span class="island-icon" id="hud-island-icon">⛩️</span>
-            <div class="island-text">
-              <span class="island-name" id="hud-island-name">Central Hub Plaza</span>
-              <span class="island-sub" id="hud-island-sub">ちゅうおう ひろば</span>
-            </div>
+          <div class="popover-anchor">
+            <button type="button" class="hud-pill island-pill clickable" id="hud-island-badge" aria-expanded="false">
+              <span class="island-icon" id="hud-island-icon">⛩️</span>
+              <span class="island-name" id="hud-island-name">Central Plaza</span>
+              <span class="chevron" aria-hidden="true">▾</span>
+            </button>
+            <div id="fast-travel-popover" class="popover-panel hidden" role="menu" aria-label="Fast travel to islands"></div>
           </div>
 
           <div class="hud-pill star-pill" id="hud-star-counter" title="Collect Stars to unlock new island bridges">
             <span class="star-glyph" aria-hidden="true">★</span>
             <span id="hud-star-count">0</span>
-            <span class="star-total">/ 16</span>
+            <span class="star-total">/ 12</span>
           </div>
 
-          <button id="btn-open-archive" class="hud-btn archive-btn" type="button">
-            <span>📚</span>
-            <span>Library &amp; Archive</span>
-            <span class="badge-count" id="hud-archive-count">0</span>
+          <button type="button" id="btn-next-objective" class="hud-btn next-step-pill" title="Click to walk straight to your next goal">
+            <span class="next-spark" aria-hidden="true">✦</span>
+            <span id="next-objective-label">Next: Enter Matcha Café</span>
+            <span aria-hidden="true">→</span>
           </button>
         </div>
 
         <div class="hud-top-right">
-          <div class="segmented-control" role="group" aria-label="Japanese script display mode" id="hud-script-toggle">
-            <button type="button" class="seg-btn active" data-script="romaji_kana" id="seg-romaji">Romaji</button>
-            <button type="button" class="seg-btn" data-script="furigana" id="seg-furigana">Furigana</button>
-            <button type="button" class="seg-btn" data-script="pure" id="seg-pure">日本語</button>
+          <button id="btn-open-archive" class="hud-btn archive-btn" type="button">
+            <span>📚</span>
+            <span>Library</span>
+            <span class="badge-count hidden" id="hud-archive-count">0</span>
+          </button>
+
+          <div class="popover-anchor">
+            <button type="button" id="btn-menu" class="hud-btn menu-btn" aria-expanded="false" aria-label="Open menu">
+              <span>☰</span>
+              <span>Menu</span>
+            </button>
+            <div id="menu-popover" class="popover-panel menu-panel hidden" role="dialog" aria-label="Settings and preferences">
+              <div class="menu-section">
+                <span class="section-label">Japanese Display</span>
+                <div class="segmented-control compact" role="group" id="menu-script-toggle">
+                  <button type="button" class="seg-btn active" data-script="romaji_kana" id="seg-romaji">Romaji</button>
+                  <button type="button" class="seg-btn" data-script="furigana" id="seg-furigana">Furigana</button>
+                  <button type="button" class="seg-btn" data-script="pure" id="seg-pure">日本語</button>
+                </div>
+              </div>
+
+              <div class="menu-section menu-row-split">
+                <button type="button" id="btn-speech-speed" class="secondary-btn full">🔊 Voice: 1x</button>
+                <button type="button" id="btn-audio-mute" class="secondary-btn full">Audio: On</button>
+              </div>
+
+              <div class="menu-section">
+                <span class="section-label">Traveler Avatar</span>
+                <div id="menu-avatar-picker" class="avatar-grid compact"></div>
+              </div>
+
+              <div class="menu-section menu-footer-note">
+                <p>Click to walk • Drag mouse to rotate camera • <kbd>R</kbd> to recenter</p>
+                <button type="button" id="btn-reset-progress" class="danger-btn full">Reset Progress</button>
+              </div>
+            </div>
           </div>
-
-          <button type="button" id="btn-speech-speed" class="hud-btn icon-pill" title="Toggle Japanese voice speed">
-            <span id="speech-speed-label">🔊 1x</span>
-          </button>
-
-          <button type="button" id="btn-audio-mute" class="hud-btn icon-pill" title="Toggle voice and SFX">
-            <span id="audio-mute-label">SFX On</span>
-          </button>
-
-          <button type="button" id="btn-settings" class="hud-btn icon-pill" title="Avatar & Reset options">
-            ⚙
-          </button>
         </div>
       </header>
 
-      <!-- Contextual Interaction Prompt -->
+      <!-- Contextual Interaction Prompt (only for Guide Hana) -->
       <div id="interact-prompt" class="interact-prompt hidden" role="status" aria-live="polite">
         <button type="button" id="btn-interact-now" class="interact-btn">
           <span class="key-cap">E</span>
@@ -78,88 +99,39 @@
         </button>
       </div>
 
-      <!-- Bottom Quick-Warp Island Navigation Bar -->
-      <nav id="warp-bar" class="warp-bar hidden" aria-label="Quick-warp to islands"></nav>
+      <!-- Guide Hana Quick Helper Card -->
+      <section id="guide-card" class="guide-card hidden" aria-live="polite" aria-label="Guide Hana instructions"></section>
 
       <!-- Floating Toast Notification -->
       <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-      <!-- Welcome & Avatar Picker Overlay -->
-      <section id="welcome-overlay" class="modal-backdrop" aria-labelledby="welcome-title">
-        <div class="welcome-card">
-          <div class="welcome-header">
-            <p class="welcome-eyebrow">コトスカイ • JAPANESE SKY ARCHIPELAGO</p>
-            <h1 id="welcome-title">KotoSky</h1>
-            <p class="welcome-subtitle">
-              Wander across floating islands, practice real Japanese conversations, earn Stars to open new bridges,
-              and archive what you learn in the Sky Library.
-            </p>
-          </div>
-
-          <div class="welcome-section">
-            <label class="section-label">Choose your traveler</label>
-            <div id="avatar-picker" class="avatar-grid"></div>
-          </div>
-
-          <div class="welcome-section">
-            <label class="section-label">Starting Japanese display mode</label>
-            <div class="script-choice-row" id="welcome-script-picker">
-              <button type="button" class="script-card active" data-script="romaji_kana">
-                <strong>Romaji + Kana</strong>
-                <span>こんにちは • Konnichiwa</span>
-              </button>
-              <button type="button" class="script-card" data-script="furigana">
-                <strong>Kanji + Furigana</strong>
-                <span><ruby>日本語<rt>にほんご</rt></ruby></span>
-              </button>
-              <button type="button" class="script-card" data-script="pure">
-                <strong>Pure Japanese</strong>
-                <span>日本語のみ</span>
-              </button>
-            </div>
-          </div>
-
-          <div class="welcome-footer">
-            <p class="controls-hint">
-              Move with <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / Arrows or click any island path. Click NPCs or press <kbd>E</kbd> to talk.
-            </p>
-            <button type="button" id="btn-start-adventure" class="primary-btn large">
-              Begin Adventure
-            </button>
-          </div>
+      <!-- Ultra-Clean 1-Click Start Overlay -->
+      <section id="welcome-overlay" class="modal-backdrop welcome-backdrop" aria-labelledby="welcome-title">
+        <div class="welcome-card minimal">
+          <p class="welcome-eyebrow">コトスカイ • JAPANESE SKY WORLD</p>
+          <h1 id="welcome-title">KotoSky</h1>
+          <p class="welcome-subtitle">
+            Walk across floating islands, practice real Japanese conversations, and collect Stars to open new bridges.
+          </p>
+          <button type="button" id="btn-start-adventure" class="primary-btn large">
+            Play
+          </button>
+          <p class="controls-hint subtle">
+            Click to walk • Drag to rotate camera • Or press <span style="white-space:nowrap;"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span>
+          </p>
         </div>
       </section>
 
-      <!-- Bottom-Docked Dialogue & Sentence Builder Sheet -->
-      <section id="dialogue-sheet" class="dialogue-sheet hidden" aria-live="polite" aria-label="NPC Conversation"></section>
+      <!-- Dedicated Full-Screen Illustrated Island Scenario View -->
+      <section id="island-scene" class="island-scene hidden" aria-label="Island Japanese Practice Scene"></section>
 
-      <!-- Sky Library & Learning Archive Modal -->
-      <section id="library-modal" class="modal-backdrop hidden" aria-label="Sky Library and Learning Archive">
+      <!-- Sky Library & Learning Archive Screen -->
+      <section id="library-modal" class="modal-backdrop library-backdrop hidden" aria-label="Sky Library and Learning Archive">
         <div class="library-card" id="library-content"></div>
       </section>
 
-      <!-- Settings / Reset Modal -->
-      <section id="settings-modal" class="modal-backdrop hidden" aria-label="Settings">
-        <div class="settings-card">
-          <div class="modal-top">
-            <h2>Traveler Settings</h2>
-            <button type="button" class="close-btn" id="btn-close-settings" aria-label="Close settings">✕</button>
-          </div>
-          <div class="settings-body">
-            <div class="settings-group">
-              <label class="section-label">Switch Chibi Avatar</label>
-              <div id="settings-avatar-picker" class="avatar-grid compact"></div>
-            </div>
-            <div class="settings-group settings-danger">
-              <div>
-                <strong>Reset Progress</strong>
-                <p>Clears earned Stars, Star Gate unlocks, studied guides, and your Phrasebook Archive.</p>
-              </div>
-              <button type="button" id="btn-reset-progress" class="danger-btn">Reset All Progress</button>
-            </div>
-          </div>
-        </div>
-      </section>
+      <!-- Smooth Mario 64-style Portal Fade Overlay -->
+      <div id="scene-fade" class="scene-fade" aria-hidden="true"></div>
     </div>
 
     <script type="module" src="/src/main.js"></script>

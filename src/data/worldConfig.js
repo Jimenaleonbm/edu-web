@@ -1,63 +1,91 @@
+import cafeSceneImg from '../assets/scenes/cafe.jpg?inline';
+import marketSceneImg from '../assets/scenes/market.jpg?inline';
+import stationSceneImg from '../assets/scenes/station.jpg?inline';
+import librarySceneImg from '../assets/scenes/library.jpg?inline';
+
+export const SCENE_IMAGES = {
+  cafe: cafeSceneImg,
+  market: marketSceneImg,
+  station: stationSceneImg,
+  library: librarySceneImg,
+};
+
 export const ISLANDS = [
   {
     id: 'plaza',
-    name: 'Central Hub Plaza',
+    name: 'Central Plaza',
     jpName: 'ちゅうおう ひろば',
     kanjiName: '中央広場',
-    subtitle: 'Greetings & Small Talk',
+    subtitle: 'Sky Hub',
     requiredStars: 0,
-    type: 'scenario',
+    type: 'hub',
     center: { x: 0, z: 0 },
     walkRadius: 8.1,
-    spawn: { x: 0, z: 4.2 },
+    spawn: { x: 0, z: 2.2 },
+    portalPos: null,
+    exitPos: { x: 0, z: 2.2 },
+    sceneImage: null,
     accent: '#d97724',
     icon: '⛩️',
-    description: 'The sunlit floating hub where travelers meet and practice polite Japanese introductions.',
+    description: 'The sunlit floating hub connecting every island in KotoSky.',
   },
   {
     id: 'library',
     name: 'Sky Library',
     jpName: 'そらの としょかん',
     kanjiName: '空の図書館',
-    subtitle: 'Academy & Archive',
+    subtitle: 'Study & Archive',
     requiredStars: 0,
     type: 'library',
     center: { x: 0, z: -24 },
     walkRadius: 7.1,
-    spawn: { x: 0, z: -19.2 },
+    spawn: { x: 0, z: -14.0 },
+    portalPos: { x: 0, z: -18.8 },
+    exitPos: { x: 0, z: -13.6 },
+    sceneImage: librarySceneImg,
     accent: '#2c5e8a',
     icon: '📚',
-    description: 'Always open. Study grammar guides, practice Kana sounds, and review everything you have archived.',
+    description: 'Always open. Study grammar guides, practice Kana sounds, and review archived phrases.',
   },
   {
     id: 'cafe',
     name: 'Matcha Café',
     jpName: 'まっちゃ カフェ',
     kanjiName: '抹茶カフェ',
-    subtitle: 'Café & Ordering Food',
+    subtitle: 'Ordering Food',
     requiredStars: 0,
     type: 'scenario',
     center: { x: -24, z: 0 },
     walkRadius: 6.9,
-    spawn: { x: -19.2, z: 0 },
+    spawn: { x: -14.0, z: 0 },
+    portalPos: { x: -18.8, z: 0 },
+    exitPos: { x: -13.6, z: 0 },
+    sceneImage: cafeSceneImg,
+    mainScenarioId: 'cafe_main',
+    bonusScenarioId: 'cafe_side',
     accent: '#2f7d57',
     icon: '🍵',
-    description: 'A cozy lakeside sky-kissaten. Order matcha lattes, taiyaki, and polite menu requests.',
+    description: 'Step inside the sky-kissaten to order matcha lattes and taiyaki.',
   },
   {
     id: 'market',
     name: 'Local Market',
     jpName: 'しょうてんがい',
     kanjiName: '商店街',
-    subtitle: 'Market & Shopping',
+    subtitle: 'Shopping & Counters',
     requiredStars: 2,
     type: 'scenario',
     center: { x: 24, z: 0 },
     walkRadius: 6.9,
-    spawn: { x: 19.2, z: 0 },
+    spawn: { x: 14.0, z: 0 },
+    portalPos: { x: 18.8, z: 0 },
+    exitPos: { x: 13.6, z: 0 },
+    sceneImage: marketSceneImg,
+    mainScenarioId: 'market_main',
+    bonusScenarioId: 'market_side',
     accent: '#c84630',
     icon: '🏮',
-    description: 'A bustling lantern-lit shopping street. Ask prices, use counters, and buy souvenirs.',
+    description: 'Visit the lantern-lit market stalls to ask prices and buy souvenirs.',
   },
   {
     id: 'station',
@@ -69,10 +97,15 @@ export const ISLANDS = [
     type: 'scenario',
     center: { x: 0, z: 24 },
     walkRadius: 7.1,
-    spawn: { x: 0, z: 19.2 },
+    spawn: { x: 0, z: 14.0 },
+    portalPos: { x: 0, z: 18.8 },
+    exitPos: { x: 0, z: 13.6 },
+    sceneImage: stationSceneImg,
+    mainScenarioId: 'station_main',
+    bonusScenarioId: 'station_side',
     accent: '#3b6ea5',
     icon: '🚆',
-    description: 'An elevated Japanese rail platform in the clouds. Buy tickets and ask for platform directions.',
+    description: 'Buy a Sky Train ticket and find your platform above the clouds.',
   },
 ];
 
@@ -85,7 +118,7 @@ export const BRIDGES = [
     orientation: 'vertical',
     xMin: -2.0,
     xMax: 2.0,
-    zMin: -17.6,
+    zMin: -18.5,
     zMax: -7.6,
     gatePos: null,
   },
@@ -93,7 +126,7 @@ export const BRIDGES = [
     id: 'bridge_cafe',
     targetIslandId: 'cafe',
     orientation: 'horizontal',
-    xMin: -17.6,
+    xMin: -18.5,
     xMax: -7.6,
     zMin: -2.0,
     zMax: 2.0,
@@ -104,7 +137,7 @@ export const BRIDGES = [
     targetIslandId: 'market',
     orientation: 'horizontal',
     xMin: 7.6,
-    xMax: 17.6,
+    xMax: 18.5,
     zMin: -2.0,
     zMax: 2.0,
     gatePos: { x: 10.6, z: 0, rotY: Math.PI / 2 },
@@ -116,22 +149,24 @@ export const BRIDGES = [
     xMin: -2.0,
     xMax: 2.0,
     zMin: 7.6,
-    zMax: 17.6,
+    zMax: 18.5,
     gatePos: { x: 0, z: 10.6, rotY: 0 },
   },
 ];
 
-export const NPCS = [
+/**
+ * Only ONE uncluttered guide NPC lives in the 3D Central Plaza!
+ */
+export const HUB_NPCS = [
   {
-    id: 'plaza_main',
+    id: 'plaza_guide',
     islandId: 'plaza',
-    role: 'main',
-    maxStars: 3,
+    role: 'guide',
     name: 'Hana',
     jpName: 'ハナ',
-    title: 'Plaza Greeter',
-    position: { x: -2.6, z: -2.2 },
-    facing: 0.45,
+    title: 'Sky Guide',
+    position: { x: 0, z: -1.8 },
+    facing: 0,
     appearance: {
       hair: '#3a241b',
       outfit: '#e05a47',
@@ -140,60 +175,12 @@ export const NPCS = [
       hat: 'ribbon',
     },
   },
-  {
-    id: 'plaza_side',
-    islandId: 'plaza',
-    role: 'side',
-    maxStars: 1,
-    name: 'Kenji',
-    jpName: 'ケンジ',
-    title: 'Greeting Coach',
-    position: { x: 3.4, z: 1.8 },
-    facing: -0.9,
-    appearance: {
-      hair: '#222834',
-      outfit: '#34699a',
-      accent: '#f4efe2',
-      skin: '#f6d5b8',
-      hat: null,
-    },
-  },
-  {
-    id: 'library_sensei',
-    islandId: 'library',
-    role: 'study',
-    maxStars: 0,
-    name: 'Sensei Haru',
-    jpName: 'はる せんせい',
-    title: 'Academy Teacher',
-    position: { x: -2.6, z: -23.6 },
-    facing: 0.4,
-    appearance: {
-      hair: '#5a5f6b',
-      outfit: '#2f5278',
-      accent: '#d9a441',
-      skin: '#f8dbc0',
-      hat: 'glasses',
-    },
-  },
-  {
-    id: 'library_archivist',
-    islandId: 'library',
-    role: 'archive',
-    maxStars: 0,
-    name: 'Archivist Ren',
-    jpName: 'レン',
-    title: 'Phrasebook Keeper',
-    position: { x: 2.8, z: -23.4 },
-    facing: -0.45,
-    appearance: {
-      hair: '#2c3d4f',
-      outfit: '#6d4c3d',
-      accent: '#59a585',
-      skin: '#fde0c5',
-      hat: 'beret',
-    },
-  },
+];
+
+/**
+ * Scenario roster across the 3 practice islands (Main 3★ + Bonus 1★ = 12★ total).
+ */
+export const SCENARIO_ENTRIES = [
   {
     id: 'cafe_main',
     islandId: 'cafe',
@@ -202,8 +189,6 @@ export const NPCS = [
     name: 'Barista Aoi',
     jpName: 'アオイ',
     title: 'Matcha Barista',
-    position: { x: -25.2, z: -1.4 },
-    facing: 1.35,
     appearance: {
       hair: '#2a363b',
       outfit: '#2f7d57',
@@ -220,12 +205,10 @@ export const NPCS = [
     name: 'Chef Mochi',
     jpName: 'モチ',
     title: 'Pastry Chef',
-    position: { x: -22.2, z: 3.4 },
-    facing: -2.5,
     appearance: {
       hair: '#5c3c24',
-      outfit: '#f5efe6',
-      accent: '#d96b43',
+      outfit: '#e07a47',
+      accent: '#fff5e4',
       skin: '#f6d5b8',
       hat: 'chef',
     },
@@ -235,11 +218,9 @@ export const NPCS = [
     islandId: 'market',
     role: 'main',
     maxStars: 3,
-    name: 'Taro',
+    name: 'Shopkeeper Taro',
     jpName: 'タロウ',
-    title: 'Souvenir Merchant',
-    position: { x: 25.4, z: -1.6 },
-    facing: -1.35,
+    title: 'Souvenir Stall',
     appearance: {
       hair: '#1f232b',
       outfit: '#c84630',
@@ -253,11 +234,9 @@ export const NPCS = [
     islandId: 'market',
     role: 'side',
     maxStars: 1,
-    name: 'Yuki',
+    name: 'Florist Yuki',
     jpName: 'ユキ',
     title: 'Fruit & Flower Stall',
-    position: { x: 22.4, z: 3.5 },
-    facing: 2.5,
     appearance: {
       hair: '#4c2c27',
       outfit: '#d98a2b',
@@ -274,8 +253,6 @@ export const NPCS = [
     name: 'Attendant Sato',
     jpName: 'サトウ',
     title: 'Station Master',
-    position: { x: -2.4, z: 24.4 },
-    facing: 2.75,
     appearance: {
       hair: '#1f242d',
       outfit: '#24476e',
@@ -292,8 +269,6 @@ export const NPCS = [
     name: 'Traveler Mei',
     jpName: 'メイ',
     title: 'Sky Rail Commuter',
-    position: { x: 3.0, z: 22.6 },
-    facing: -2.6,
     appearance: {
       hair: '#3e2723',
       outfit: '#458b74',
@@ -304,9 +279,9 @@ export const NPCS = [
   },
 ];
 
-export const NPC_BY_ID = Object.fromEntries(NPCS.map((npc) => [npc.id, npc]));
+export const SCENARIO_ENTRY_BY_ID = Object.fromEntries(SCENARIO_ENTRIES.map((s) => [s.id, s]));
 
-export const TOTAL_COLLECTABLE_STARS = NPCS.reduce((sum, npc) => sum + npc.maxStars, 0);
+export const TOTAL_COLLECTABLE_STARS = SCENARIO_ENTRIES.reduce((sum, s) => sum + s.maxStars, 0);
 
 export const AVATAR_PRESETS = [
   {

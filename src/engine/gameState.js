@@ -1,7 +1,13 @@
-import { ISLANDS, ISLAND_BY_ID, NPC_BY_ID } from '../data/worldConfig.js';
+import {
+  ISLANDS,
+  ISLAND_BY_ID,
+  SCENARIO_ENTRIES,
+  SCENARIO_ENTRY_BY_ID,
+  TOTAL_COLLECTABLE_STARS,
+} from '../data/worldConfig.js';
 import { SCRIPT_MODES } from './japaneseFormatter.js';
 
-export const STORAGE_KEY = 'kotosky_jp_state_v1';
+export const STORAGE_KEY = 'kotosky_jp_state_v2';
 
 export function createInitialState() {
   return {
@@ -12,25 +18,18 @@ export function createInitialState() {
     audioEnabled: true,
     speechRate: 'normal', // 'normal' | 'slow'
     sfxEnabled: true,
-    scenarioResults: {}, // { [npcId]: { stars, bestMistakes, bestHints, completedAt } }
+    scenarioResults: {}, // { [scenarioId]: { stars, bestMistakes, bestHints, completedAt } }
     announcedUnlockedIslands: ['plaza', 'library', 'cafe'],
     archivedPhraseIds: [],
     masteredPhraseIds: [],
     studiedLessonIds: [],
-    archiveNotes: {}, // { [phraseId]: string }
+    archiveNotes: {},
   };
 }
 
-/**
- * Pure star scoring for Main Scenarios (1-3 stars) and Side Practice (1 star).
- */
-export function calculateStars(npcRole, mistakes = 0, hintsUsed = 0) {
-  if (npcRole === 'side') {
-    return 1;
-  }
-  if (npcRole !== 'main') {
-    return 0;
-  }
+export function calculateStars(role, mistakes = 0, hintsUsed = 0) {
+  if (role === 'side') return 1;
+  if (role !== 'main') return 0;
   const penalty = Math.max(0, mistakes) + Math.max(0, hintsUsed);
   if (penalty === 0) return 3;
   if (penalty <= 2) return 2;
@@ -38,9 +37,9 @@ export function calculateStars(npcRole, mistakes = 0, hintsUsed = 0) {
 }
 
 export function getTotalStars(state) {
-  return Object.entries(state.scenarioResults || {}).reduce((sum, [npcId, res]) => {
-    const npc = NPC_BY_ID[npcId];
-    const cap = npc ? npc.maxStars : 3;
+  return Object.entries(state.scenarioResults || {}).reduce((sum, [id, res]) => {
+    const entry = SCENARIO_ENTRY_BY_ID[id];
+    const cap = entry ? entry.maxStars : 3;
     return sum + Math.min(cap, Math.max(0, res?.stars || 0));
   }, 0);
 }
@@ -48,10 +47,10 @@ export function getTotalStars(state) {
 export function getIslandStars(islandId, state) {
   let earned = 0;
   let total = 0;
-  for (const npc of Object.values(NPC_BY_ID)) {
-    if (npc.islandId === islandId && npc.maxStars > 0) {
-      total += npc.maxStars;
-      earned += Math.min(npc.maxStars, state.scenarioResults?.[npc.id]?.stars || 0);
+  for (const entry of SCENARIO_ENTRIES) {
+    if (entry.islandId === islandId) {
+      total += entry.maxStars;
+      earned += Math.min(entry.maxStars, state.scenarioResults?.[entry.id]?.stars || 0);
     }
   }
   return { earned, total };
@@ -74,8 +73,83 @@ export function getNewlyUnlockedIslands(prevStars, nextStars, alreadyAnnounced =
 }
 
 /**
- * Checks whether the player's ordered tile IDs match the expected Japanese sentence order.
+ * Computes the single clearest "Next Step" objective for the player and 3D wayfinding arrow.
  */
+export function getNextObjective(state) {
+  const totalStars = getTotalStars(state);
+  const cafeMainStars = state.scenarioResults?.cafe_main?.stars || 0;
+  const marketMainStars = state.scenarioResults?.market_main?.stars || 0;
+  const stationMainStars = state.scenarioResults?.station_main?.stars || 0;
+
+  if (cafeMainStars === 0) {
+    return {
+      label: 'Enter Matcha Café',
+      detail: 'Walk across the West bridge to order your first drink',
+      targetIslandId: 'cafe',
+      targetPos: ISLAND_BY_ID.cafe.portalPos,
+    };
+  }
+
+  if (totalStars < ISLAND_BY_ID.market.requiredStars) {
+    return {
+      label: 'Earn 1 more ★ at Matcha Café',
+      detail: 'Try the Bonus Pastry Drill to open Local Market',
+      targetIslandId: 'cafe',
+      targetPos: ISLAND_BY_ID.cafe.portalPos,
+    };
+  }
+
+  if (marketMainStars === 0) {
+    return {
+      label: 'Enter Local Market',
+      detail: 'The East bridge Star Gate is open!',
+      targetIslandId: 'market',
+      targetPos: ISLAND_BY_ID.market.portalPos,
+    };
+  }
+
+  if (totalStars < ISLAND_BY_ID.station.requiredStars) {
+    return {
+      label: `Reach ★ ${ISLAND_BY_ID.station.requiredStars} for Sky Station`,
+      detail: 'Practice a Bonus Drill at Café or Market',
+      targetIslandId: 'market',
+      targetPos: ISLAND_BY_ID.market.portalPos,
+    };
+  }
+
+  if (stationMainStars === 0) {
+    return {
+      label: 'Enter Sky Station',
+      detail: 'The South bridge Star Gate is open!',
+      targetIslandId: 'station',
+      targetPos: ISLAND_BY_ID.station.portalPos,
+    };
+  }
+
+  if (totalStars < TOTAL_COLLECTABLE_STARS) {
+    const incomplete = ['cafe', 'market', 'station'].find((id) => {
+      const s = getIslandStars(id, state);
+      return s.earned < s.total;
+    });
+    if (incomplete) {
+      const isl = ISLAND_BY_ID[incomplete];
+      return {
+        label: `Collect remaining ★ at ${isl.name}`,
+        detail: `${totalStars} / ${TOTAL_COLLECTABLE_STARS} Stars collected`,
+        targetIslandId: incomplete,
+        targetPos: isl.portalPos,
+      };
+    }
+  }
+
+  return {
+    label: 'Review in Sky Library',
+    detail: `All ${TOTAL_COLLECTABLE_STARS} ★ earned — test yourself with Flashcards!`,
+    targetIslandId: 'library',
+    targetPos: ISLAND_BY_ID.library.portalPos,
+  };
+}
+
 export function checkSentenceOrder(selectedTileIds, expectedTileIds) {
   if (!Array.isArray(selectedTileIds) || !Array.isArray(expectedTileIds)) {
     return { isCorrect: false, firstMismatchIndex: 0 };
@@ -99,25 +173,21 @@ export function checkSentenceOrder(selectedTileIds, expectedTileIds) {
   return { isCorrect: true, firstMismatchIndex: -1 };
 }
 
-/**
- * Records a completed scenario, merges best star rating, archives unlocked phrases,
- * and returns any newly unlocked Star Gate islands.
- */
-export function recordScenarioCompletion(state, { npcId, mistakes = 0, hintsUsed = 0, phraseIds = [] }) {
-  const npc = NPC_BY_ID[npcId];
-  if (!npc) {
-    return { state, starsEarned: 0, isNewBest: false, newlyUnlockedIslands: [] };
+export function recordScenarioCompletion(state, { scenarioId, mistakes = 0, hintsUsed = 0, phraseIds = [] }) {
+  const entry = SCENARIO_ENTRY_BY_ID[scenarioId];
+  if (!entry) {
+    return { state, starsEarned: 0, bestStars: 0, isNewBest: false, newlyUnlockedIslands: [] };
   }
 
   const prevStars = getTotalStars(state);
-  const starsEarned = calculateStars(npc.role, mistakes, hintsUsed);
-  const prevResult = state.scenarioResults?.[npcId];
+  const starsEarned = calculateStars(entry.role, mistakes, hintsUsed);
+  const prevResult = state.scenarioResults?.[scenarioId];
   const bestStars = Math.max(prevResult?.stars || 0, starsEarned);
   const isNewBest = bestStars > (prevResult?.stars || 0);
 
   const nextResults = {
     ...state.scenarioResults,
-    [npcId]: {
+    [scenarioId]: {
       stars: bestStars,
       bestMistakes: prevResult ? Math.min(prevResult.bestMistakes, mistakes) : mistakes,
       bestHints: prevResult ? Math.min(prevResult.bestHints, hintsUsed) : hintsUsed,
@@ -197,7 +267,7 @@ export function saveState(state, storage = globalThis.localStorage) {
   try {
     storage.setItem(STORAGE_KEY, JSON.stringify(state));
   } catch {
-    // Ignore storage quota / private mode errors
+    // Ignore storage quota errors
   }
 }
 

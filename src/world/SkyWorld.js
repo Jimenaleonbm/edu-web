@@ -2,12 +2,18 @@ import * as THREE from 'three';
 import {
   AVATAR_BY_ID,
   BRIDGES,
+  HUB_NPCS,
   ISLANDS,
   ISLAND_BY_ID,
-  NPCS,
 } from '../data/worldConfig.js';
+import { getIslandStars, getTotalStars } from '../engine/gameState.js';
 import { buildChibiCharacter, buildNpcLabelSprite } from './characterBuilder.js';
-import { detectCurrentIsland, evaluateWalkable, resolveMovement } from './walkableBounds.js';
+import {
+  detectCurrentIsland,
+  detectEnteredPortal,
+  evaluateWalkable,
+  resolveMovement,
+} from './walkableBounds.js';
 
 function createStarShape(outerRadius = 0.72, innerRadius = 0.34, points = 5) {
   const shape = new THREE.Shape();
@@ -25,27 +31,62 @@ function createStarShape(outerRadius = 0.72, innerRadius = 0.34, points = 5) {
 
 function createGateBadgeTexture(requiredStars, islandName) {
   const canvas = document.createElement('canvas');
-  canvas.width = 384;
+  canvas.width = 420;
   canvas.height = 160;
   const ctx = canvas.getContext('2d');
 
   ctx.beginPath();
-  ctx.roundRect(12, 12, 360, 136, 28);
-  ctx.fillStyle = 'rgba(30, 36, 48, 0.88)';
+  ctx.roundRect(12, 12, 396, 136, 28);
+  ctx.fillStyle = 'rgba(30, 36, 48, 0.9)';
   ctx.fill();
   ctx.lineWidth = 6;
   ctx.strokeStyle = '#f2b830';
   ctx.stroke();
 
   ctx.fillStyle = '#ffd562';
-  ctx.font = 'bold 54px "Plus Jakarta Sans", system-ui, sans-serif';
+  ctx.font = 'bold 52px "Plus Jakarta Sans", system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(`★ ${requiredStars}`, 192, 62);
+  ctx.fillText(`★ ${requiredStars}`, 210, 62);
 
   ctx.fillStyle = '#fbf8f1';
-  ctx.font = '600 24px "Plus Jakarta Sans", system-ui, sans-serif';
-  ctx.fillText(islandName, 192, 114);
+  ctx.font = '700 26px "Plus Jakarta Sans", system-ui, sans-serif';
+  ctx.fillText(islandName, 210, 114, 360);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createPortalSignTexture(island, subtitleText, isTarget = false) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 480;
+  canvas.height = 148;
+  const ctx = canvas.getContext('2d');
+
+  ctx.beginPath();
+  ctx.roundRect(12, 14, 456, 120, 28);
+  ctx.fillStyle = isTarget ? 'rgba(254, 245, 223, 0.96)' : 'rgba(251, 248, 241, 0.94)';
+  ctx.fill();
+  ctx.lineWidth = isTarget ? 7 : 4;
+  ctx.strokeStyle = isTarget ? '#e5a01d' : 'rgba(30, 36, 48, 0.16)';
+  ctx.stroke();
+
+  // Accent bar on left
+  ctx.beginPath();
+  ctx.roundRect(28, 34, 14, 80, 7);
+  ctx.fillStyle = island.accent;
+  ctx.fill();
+
+  ctx.fillStyle = '#1e2430';
+  ctx.font = '800 34px "Plus Jakarta Sans", system-ui, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(`${island.icon} ${island.name}`, 58, 56, 390);
+
+  ctx.fillStyle = isTarget ? '#9e6808' : '#546072';
+  ctx.font = '700 24px "Plus Jakarta Sans", system-ui, sans-serif';
+  ctx.fillText(subtitleText, 58, 98, 390);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -88,25 +129,38 @@ export class SkyWorld {
     this.unlockedIslands = new Set(['plaza', 'library', 'cafe']);
     this.inputEnabled = false;
     this.isPreviewMode = true;
+    this.isTalkFocus = false;
 
     this.keys = new Set();
-    this.moveTarget = null;
-    this.playerPos = new THREE.Vector3(0, 0, 4.2);
+    this.waypoints = []; // [{ x, z, interactNpcId? }]
+    this.playerPos = new THREE.Vector3(0, 0, 2.2);
     this.playerFacing = Math.PI;
     this.walkCycle = 0;
     this.currentIslandId = 'plaza';
     this.nearbyNpcId = null;
     this.lastBlockedToastTime = 0;
+    this.portalCooldownUntil = 0;
+
+    // Cozy 3/4 camera parameters (closer, warmer Animal Crossing / Link's Awakening angle)
+    this.cameraYaw = 0;
+    this.targetCameraYaw = 0;
     this.cameraZoom = 1.0;
+    this.currentLookAt = new THREE.Vector3(0, 1.0, 2.0);
+    this.pointerDownPos = null;
+    this.isDraggingCamera = false;
+
+    this.objectiveTarget = null; // { targetIslandId, targetPos }
 
     this.npcEntries = new Map();
     this.starGates = new Map();
+    this.portals = new Map();
     this.clouds = [];
     this.steamPuffs = [];
     this.sakuraPetals = [];
     this.burstParticles = [];
     this.walkableMeshes = [];
     this.npcHitboxes = [];
+    this.portalHitboxes = [];
     this.animatedProps = {};
 
     this.raycaster = new THREE.Raycaster();
@@ -116,9 +170,10 @@ export class SkyWorld {
     this._initScene();
     this._buildSkyAndClouds();
     this._buildWorldGeometry();
-    this._buildBridgesAndGates();
-    this._buildNpcs();
+    this._buildBridgesGatesAndPortals();
+    this._buildHubNpc();
     this._buildPlayer('sora');
+    this._buildWayfindingArrow();
     this._buildClickMarker();
     this._bindEvents();
 
@@ -128,14 +183,14 @@ export class SkyWorld {
 
   _initScene() {
     this.scene = new THREE.Scene();
-    this.scene.fog = new THREE.Fog('#c8e8f8', 52, 138);
+    this.scene.fog = new THREE.Fog('#c8e8f8', 56, 145);
 
     const width = this.container.clientWidth || window.innerWidth;
     const height = this.container.clientHeight || window.innerHeight;
 
-    this.camera = new THREE.PerspectiveCamera(42, width / height, 0.5, 220);
-    this.camera.position.set(0, 22, 27);
-    this.camera.lookAt(0, 0, -2);
+    this.camera = new THREE.PerspectiveCamera(40, width / height, 0.5, 220);
+    this.camera.position.set(0, 11.5, 19.5);
+    this.camera.lookAt(0, 1.0, 0);
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     this.renderer.setSize(width, height);
@@ -146,8 +201,7 @@ export class SkyWorld {
     this.renderer.toneMappingExposure = 1.08;
     this.container.appendChild(this.renderer.domElement);
 
-    // Bright sunlit hemisphere + directional sun light
-    const hemi = new THREE.HemisphereLight('#dff4ff', '#d6b48a', 1.15);
+    const hemi = new THREE.HemisphereLight('#e5f6ff', '#d6b48a', 1.18);
     this.scene.add(hemi);
 
     const sun = new THREE.DirectionalLight('#fff5dc', 1.75);
@@ -164,13 +218,12 @@ export class SkyWorld {
     sun.shadow.bias = -0.0005;
     this.scene.add(sun);
 
-    const rim = new THREE.DirectionalLight('#9ad8ff', 0.5);
+    const rim = new THREE.DirectionalLight('#9ad8ff', 0.52);
     rim.position.set(-24, 18, -28);
     this.scene.add(rim);
   }
 
   _buildSkyAndClouds() {
-    // Painted vertical sky gradient dome
     const skyCanvas = document.createElement('canvas');
     skyCanvas.width = 4;
     skyCanvas.height = 512;
@@ -192,7 +245,6 @@ export class SkyWorld {
     );
     this.scene.add(skyDome);
 
-    // Sea of soft clouds below & around the floating archipelago
     const cloudMat = new THREE.MeshStandardMaterial({
       color: '#ffffff',
       roughness: 0.95,
@@ -218,12 +270,11 @@ export class SkyWorld {
         -9.5 - (i % 4) * 2.6,
         Math.sin(angle) * dist
       );
-      group.userData = { speed: 0.35 + (i % 4) * 0.14, baseY: group.position.y, phase: i * 0.7 };
+      group.userData = { speed: 0.32 + (i % 4) * 0.12, baseY: group.position.y, phase: i * 0.7 };
       this.scene.add(group);
       this.clouds.push(group);
     }
 
-    // Gentle floating sakura petals around Central Plaza
     const petalMat = new THREE.MeshBasicMaterial({
       color: '#ffb7c5',
       side: THREE.DoubleSide,
@@ -231,16 +282,16 @@ export class SkyWorld {
       opacity: 0.85,
     });
     const petalGeo = new THREE.PlaneGeometry(0.22, 0.14);
-    for (let i = 0; i < 26; i++) {
+    for (let i = 0; i < 24; i++) {
       const petal = new THREE.Mesh(petalGeo, petalMat);
       petal.position.set(
-        (Math.random() - 0.5) * 22,
-        1.5 + Math.random() * 6,
-        (Math.random() - 0.5) * 22
+        (Math.random() - 0.5) * 20,
+        1.5 + Math.random() * 5.5,
+        (Math.random() - 0.5) * 20
       );
       petal.userData = {
-        vx: 0.3 + Math.random() * 0.35,
-        vy: -0.25 - Math.random() * 0.25,
+        vx: 0.28 + Math.random() * 0.3,
+        vy: -0.22 - Math.random() * 0.22,
         phase: Math.random() * Math.PI * 2,
       };
       this.scene.add(petal);
@@ -250,8 +301,6 @@ export class SkyWorld {
 
   _buildFloatingBase(radius, topColor, rimColor, rockColor = '#9b7154', segments = 8) {
     const group = new THREE.Group();
-
-    // Sculpted low-poly tapered rock cliff underside
     const rockMat = new THREE.MeshStandardMaterial({ color: rockColor, roughness: 0.92, flatShading: true });
     const rockDarkMat = new THREE.MeshStandardMaterial({ color: '#7a5740', roughness: 0.95, flatShading: true });
 
@@ -271,7 +320,6 @@ export class SkyWorld {
     tipCone.position.y = -6.9;
     group.add(tipCone);
 
-    // Outer stone/wood rim band
     const rim = new THREE.Mesh(
       new THREE.CylinderGeometry(radius + 0.35, radius * 0.98, 0.72, segments),
       new THREE.MeshStandardMaterial({ color: rimColor, roughness: 0.78 })
@@ -280,7 +328,6 @@ export class SkyWorld {
     rim.receiveShadow = true;
     group.add(rim);
 
-    // Walkable top deck
     const topDeck = new THREE.Mesh(
       new THREE.CylinderGeometry(radius, radius, 0.22, segments),
       new THREE.MeshStandardMaterial({ color: topColor, roughness: 0.8 })
@@ -375,13 +422,13 @@ export class SkyWorld {
   }
 
   _buildWorldGeometry() {
-    // -----------------------------------------------------------------------
-    // 1. CENTRAL HUB PLAZA (Octagonal floating hub matching reference image!)
-    // -----------------------------------------------------------------------
+    const wallMat = new THREE.MeshStandardMaterial({ color: '#fbf4e4', roughness: 0.78 });
+    const woodMat = new THREE.MeshStandardMaterial({ color: '#6b422a', roughness: 0.72 });
+
+    // 1. CENTRAL HUB PLAZA
     const plaza = this._buildFloatingBase(8.8, '#e3be84', '#c9934c', '#986949', 8);
     plaza.position.set(0, 0, 0);
 
-    // Octagonal stone border ring + sunken central courtyard
     const centerTile = new THREE.Mesh(
       new THREE.CylinderGeometry(3.6, 3.6, 0.14, 8),
       new THREE.MeshStandardMaterial({ color: '#f3e7cf', roughness: 0.72 })
@@ -390,7 +437,6 @@ export class SkyWorld {
     centerTile.receiveShadow = true;
     plaza.add(centerTile);
 
-    // Golden compass emblem in center
     const emblem = new THREE.Mesh(
       new THREE.TorusGeometry(2.1, 0.12, 8, 24),
       new THREE.MeshStandardMaterial({ color: '#d89b32', roughness: 0.45, metalness: 0.25 })
@@ -399,10 +445,8 @@ export class SkyWorld {
     emblem.position.y = 0.1;
     plaza.add(emblem);
 
-    // 4 emerald grass planters around the corners (nodding to reference plaza corners!)
     const grassMat = new THREE.MeshStandardMaterial({ color: '#4da45b', roughness: 0.88 });
-    const cornerAngles = [Math.PI / 4, (3 * Math.PI) / 4, (5 * Math.PI) / 4, (7 * Math.PI) / 4];
-    cornerAngles.forEach((a) => {
+    [Math.PI / 4, (3 * Math.PI) / 4, (5 * Math.PI) / 4, (7 * Math.PI) / 4].forEach((a) => {
       const gx = Math.cos(a) * 5.6;
       const gz = Math.sin(a) * 5.6;
       const patch = new THREE.Mesh(new THREE.CylinderGeometry(1.45, 1.55, 0.22, 6), grassMat);
@@ -412,38 +456,19 @@ export class SkyWorld {
       this._buildLantern(gx * 0.88, gz * 0.88, plaza);
     });
 
-    // Sakura trees flanking the north & west edges
     this._buildSakuraTree(-5.9, -4.7, plaza, 1.05);
     this._buildSakuraTree(5.9, -4.7, plaza, 0.95);
     this._buildSakuraTree(-5.8, 5.1, plaza, 0.85);
     this._buildSakuraTree(5.8, 5.1, plaza, 0.9);
-
-    // Grand vermilion Torii framing the North bridge to the Sky Library
     this._buildToriiGate(0, -7.2, 0, plaza, 0.95);
-
     this.scene.add(plaza);
 
-    // -----------------------------------------------------------------------
-    // 2. SKY LIBRARY & ACADEMY (North, Always Open)
-    // -----------------------------------------------------------------------
+    // 2. SKY LIBRARY (North, Always Open)
     const library = this._buildFloatingBase(7.8, '#e8dcc3', '#7f5e42', '#7d6252', 8);
     library.position.set(0, 0, -24);
 
-    // Zen gravel courtyard pad
-    const zenPad = new THREE.Mesh(
-      new THREE.CircleGeometry(5.6, 24),
-      new THREE.MeshStandardMaterial({ color: '#f4eee0', roughness: 0.9 })
-    );
-    zenPad.rotation.x = -Math.PI / 2;
-    zenPad.position.y = 0.06;
-    library.add(zenPad);
-
-    // Grand Japanese Academy Pavilion (at back of library island)
     const hall = new THREE.Group();
-    hall.position.set(0, 0, -4.2);
-
-    const wallMat = new THREE.MeshStandardMaterial({ color: '#fbf4e4', roughness: 0.78 });
-    const woodMat = new THREE.MeshStandardMaterial({ color: '#6b422a', roughness: 0.72 });
+    hall.position.set(0, 0, -2.8);
     const roofMat = new THREE.MeshStandardMaterial({ color: '#2c4a6b', roughness: 0.62 });
     const goldMat = new THREE.MeshStandardMaterial({ color: '#e8b343', roughness: 0.35, metalness: 0.35 });
     const shojiMat = new THREE.MeshStandardMaterial({
@@ -454,23 +479,19 @@ export class SkyWorld {
 
     const baseStep = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.45, 3.6), woodMat);
     baseStep.position.y = 0.22;
-    baseStep.receiveShadow = true;
     hall.add(baseStep);
 
     const mainWalls = new THREE.Mesh(new THREE.BoxGeometry(6.0, 2.5, 2.9), wallMat);
     mainWalls.position.y = 1.65;
     mainWalls.castShadow = true;
-    mainWalls.receiveShadow = true;
     hall.add(mainWalls);
 
-    // Glowing shoji windows
     [-1.8, 0, 1.8].forEach((wx) => {
       const win = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.45, 0.08), shojiMat);
       win.position.set(wx, 1.65, 1.46);
       hall.add(win);
     });
 
-    // Lower pagoda eaves
     const roof1 = new THREE.Mesh(new THREE.ConeGeometry(5.1, 1.45, 4), roofMat);
     roof1.rotation.y = Math.PI / 4;
     roof1.scale.set(1.15, 1, 0.72);
@@ -478,7 +499,6 @@ export class SkyWorld {
     roof1.castShadow = true;
     hall.add(roof1);
 
-    // Upper clerestory + second roof tier
     const upperTier = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.95, 1.8), wallMat);
     upperTier.position.y = 4.25;
     hall.add(upperTier);
@@ -490,9 +510,8 @@ export class SkyWorld {
     roof2.castShadow = true;
     hall.add(roof2);
 
-    // Glowing floating Knowledge Orb above the Academy (direct nod to reference image's glowing sphere!)
     const orbGroup = new THREE.Group();
-    orbGroup.position.set(0, 6.9, 0.4);
+    orbGroup.position.set(0, 6.8, 0.3);
     const orbCore = new THREE.Mesh(
       new THREE.IcosahedronGeometry(0.95, 2),
       new THREE.MeshStandardMaterial({
@@ -510,45 +529,17 @@ export class SkyWorld {
     hall.add(orbGroup);
     this.animatedProps.libraryOrb = orbGroup;
 
-    // Outdoor wooden bookshelves flanking the hall
-    const buildBookshelf = (bx, bz, ry) => {
-      const shelf = new THREE.Group();
-      shelf.position.set(bx, 0, bz);
-      shelf.rotation.y = ry;
-      const frame = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.7, 0.48), woodMat);
-      frame.position.y = 0.85;
-      frame.castShadow = true;
-      shelf.add(frame);
-      const bookColors = ['#d44235', '#2f7d57', '#3b6ea5', '#e5a01d', '#7c538c'];
-      for (let row = 0; row < 2; row++) {
-        for (let b = 0; b < 5; b++) {
-          const book = new THREE.Mesh(
-            new THREE.BoxGeometry(0.18, 0.42, 0.36),
-            new THREE.MeshStandardMaterial({ color: bookColors[(b + row * 2) % bookColors.length] })
-          );
-          book.position.set(-0.46 + b * 0.23, 0.56 + row * 0.62, 0.12);
-          shelf.add(book);
-        }
-      }
-      library.add(shelf);
-    };
-    buildBookshelf(-4.7, -1.6, 0.55);
-    buildBookshelf(4.7, -1.6, -0.55);
-
     library.add(hall);
     this._buildLantern(-4.2, 2.8, library);
     this._buildLantern(4.2, 2.8, library);
-    this._buildSakuraTree(-5.2, 0.8, library, 0.9);
-    this._buildSakuraTree(5.2, 0.8, library, 0.9);
+    this._buildSakuraTree(-5.2, 0.4, library, 0.9);
+    this._buildSakuraTree(5.2, 0.4, library, 0.9);
     this.scene.add(library);
 
-    // -----------------------------------------------------------------------
-    // 3. MATCHA CAFÉ ISLAND (West, Open at Start — coastal blue rim nod!)
-    // -----------------------------------------------------------------------
+    // 3. MATCHA CAFÉ (West, Open at Start)
     const cafe = this._buildFloatingBase(7.5, '#f2e3c6', '#3388c9', '#8a6b52', 12);
     cafe.position.set(-24, 0, 0);
 
-    // Sparkling turquoise water rim around the café terrace
     const waterRing = new THREE.Mesh(
       new THREE.RingGeometry(6.1, 7.3, 28),
       new THREE.MeshStandardMaterial({
@@ -562,9 +553,8 @@ export class SkyWorld {
     waterRing.position.y = 0.065;
     cafe.add(waterRing);
 
-    // Cozy Japanese Kissaten Matcha Café shop
     const shop = new THREE.Group();
-    shop.position.set(-3.2, 0, -2.5);
+    shop.position.set(-2.2, 0, -1.5);
     shop.rotation.y = 0.55;
 
     const shopBody = new THREE.Mesh(
@@ -585,7 +575,6 @@ export class SkyWorld {
     shopRoof.castShadow = true;
     shop.add(shopRoof);
 
-    // Striped matcha awning
     const awning = new THREE.Mesh(
       new THREE.BoxGeometry(3.4, 0.14, 1.05),
       new THREE.MeshStandardMaterial({ color: '#399666', roughness: 0.7 })
@@ -594,7 +583,6 @@ export class SkyWorld {
     awning.rotation.x = 0.28;
     shop.add(awning);
 
-    // Giant decorative rooftop Matcha Cup
     const cup = new THREE.Mesh(
       new THREE.CylinderGeometry(0.68, 0.48, 0.72, 14),
       new THREE.MeshStandardMaterial({ color: '#fff8ee', roughness: 0.5 })
@@ -608,17 +596,15 @@ export class SkyWorld {
     matchaTop.position.set(0, 4.22, 0);
     shop.add(cup, matchaTop);
 
-    // Rising steam puffs above matcha cup
     const steamMat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.65 });
     for (let s = 0; s < 3; s++) {
       const puff = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 8), steamMat);
-      puff.position.set(-24 - 3.2 + (s - 1) * 0.25, 4.6 + s * 0.55, -2.5);
+      puff.position.set(-24 - 2.2 + (s - 1) * 0.25, 4.6 + s * 0.55, -1.5);
       puff.userData = { baseY: 4.5, phase: s * 2.1 };
       this.scene.add(puff);
       this.steamPuffs.push(puff);
     }
 
-    // Outdoor café bistro tables + parasols
     const buildTable = (tx, tz, parasolColor) => {
       const t = new THREE.Group();
       t.position.set(tx, 0, tz);
@@ -626,7 +612,6 @@ export class SkyWorld {
       leg.position.y = 0.39;
       const top = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.72, 0.1, 12), wallMat);
       top.position.y = 0.8;
-      top.castShadow = true;
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 1.9, 6), woodMat);
       pole.position.y = 1.6;
       const parasol = new THREE.Mesh(
@@ -634,44 +619,32 @@ export class SkyWorld {
         new THREE.MeshStandardMaterial({ color: parasolColor, roughness: 0.7 })
       );
       parasol.position.y = 2.55;
-      parasol.castShadow = true;
       t.add(leg, top, pole, parasol);
       cafe.add(t);
     };
-    buildTable(-1.8, 3.3, '#e05a47');
-    buildTable(2.2, -3.4, '#e5a01d');
-
+    buildTable(-1.6, 3.2, '#e05a47');
+    buildTable(1.8, -3.5, '#e5a01d');
     cafe.add(shop);
-    this._buildLantern(3.4, 2.9, cafe);
     this.scene.add(cafe);
 
-    // -----------------------------------------------------------------------
-    // 4. LOCAL MARKET ISLAND (East, ★ 2 Star Gate — lush green island nod!)
-    // -----------------------------------------------------------------------
+    // 4. LOCAL MARKET (East, ★ 2 Star Gate)
     const market = this._buildFloatingBase(7.5, '#68b45c', '#458a3e', '#946d4c', 10);
     market.position.set(24, 0, 0);
 
-    // Warm cobblestone central lane
     const lane = new THREE.Mesh(
       new THREE.CylinderGeometry(4.4, 4.4, 0.1, 8),
       new THREE.MeshStandardMaterial({ color: '#e5cfab', roughness: 0.85 })
     );
     lane.position.y = 0.03;
-    lane.receiveShadow = true;
     market.add(lane);
 
-    // 3 Vibrant Shotengai Market Stalls with colored noren awnings
     const buildStall = (sx, sz, ry, awningColor, accentColor) => {
       const stall = new THREE.Group();
       stall.position.set(sx, 0, sz);
       stall.rotation.y = ry;
-
       const counter = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.92, 1.2), woodMat);
       counter.position.y = 0.46;
-      counter.castShadow = true;
       stall.add(counter);
-
-      // Corner poles
       [
         [-1.2, -0.5],
         [1.2, -0.5],
@@ -682,17 +655,13 @@ export class SkyWorld {
         p.position.set(px, 1.15, pz);
         stall.add(p);
       });
-
       const roof = new THREE.Mesh(
         new THREE.BoxGeometry(3.0, 0.18, 1.75),
         new THREE.MeshStandardMaterial({ color: awningColor, roughness: 0.65 })
       );
       roof.position.set(0, 2.35, 0.08);
       roof.rotation.x = 0.14;
-      roof.castShadow = true;
       stall.add(roof);
-
-      // Noren curtains hanging at the front
       for (let n = 0; n < 3; n++) {
         const cloth = new THREE.Mesh(
           new THREE.BoxGeometry(0.75, 0.52, 0.06),
@@ -701,35 +670,18 @@ export class SkyWorld {
         cloth.position.set(-0.85 + n * 0.85, 1.98, 0.72);
         stall.add(cloth);
       }
-
-      // Goods crates on the counter
-      for (let g = 0; g < 3; g++) {
-        const good = new THREE.Mesh(
-          new THREE.SphereGeometry(0.22, 8, 8),
-          new THREE.MeshStandardMaterial({ color: g === 0 ? '#e34b3b' : g === 1 ? '#f2b830' : '#4fa858' })
-        );
-        good.position.set(-0.65 + g * 0.65, 1.06, 0.15);
-        stall.add(good);
-      }
-
       market.add(stall);
     };
-
-    buildStall(2.8, -3.2, -0.55, '#c84630', '#f5e6cc');
-    buildStall(3.9, 1.4, -1.55, '#2b5d8a', '#f2c85b');
-    buildStall(-1.6, 4.1, 2.85, '#d98a2b', '#fff5dc');
-
-    this._buildLantern(-3.2, -3.6, market);
-    this._buildLantern(0.2, -4.6, market);
+    buildStall(2.4, -3.0, -0.55, '#c84630', '#f5e6cc');
+    buildStall(3.2, 1.6, -1.55, '#2b5d8a', '#f2c85b');
+    buildStall(-1.4, 3.9, 2.85, '#d98a2b', '#fff5dc');
+    this._buildLantern(-2.8, -3.6, market);
     this.scene.add(market);
 
-    // -----------------------------------------------------------------------
-    // 5. SKY STATION ISLAND (South, ★ 4 Star Gate)
-    // -----------------------------------------------------------------------
+    // 5. SKY STATION (South, ★ 4 Star Gate)
     const station = this._buildFloatingBase(7.6, '#d9dfe6', '#60758c', '#746c69', 8);
     station.position.set(0, 0, 24);
 
-    // Japanese yellow tactile safety strip along the southern platform edge
     const tactileStrip = new THREE.Mesh(
       new THREE.BoxGeometry(9.6, 0.06, 0.42),
       new THREE.MeshStandardMaterial({ color: '#f2c335', roughness: 0.75 })
@@ -737,27 +689,23 @@ export class SkyWorld {
     tactileStrip.position.set(0, 0.08, 4.2);
     station.add(tactileStrip);
 
-    // Station platform canopy + clock
     const canopy = new THREE.Group();
-    canopy.position.set(-2.6, 0, 2.8);
-    [-2.0, 2.0].forEach((px) => {
+    canopy.position.set(0, 0, 2.6);
+    [-2.2, 2.2].forEach((px) => {
       const col = new THREE.Mesh(
         new THREE.CylinderGeometry(0.14, 0.16, 2.9, 8),
         new THREE.MeshStandardMaterial({ color: '#24476e', roughness: 0.6 })
       );
       col.position.set(px, 1.45, 0);
-      col.castShadow = true;
       canopy.add(col);
     });
     const canopyRoof = new THREE.Mesh(
-      new THREE.BoxGeometry(5.6, 0.24, 2.6),
+      new THREE.BoxGeometry(6.0, 0.24, 2.6),
       new THREE.MeshStandardMaterial({ color: '#355c87', roughness: 0.55 })
     );
     canopyRoof.position.set(0, 2.95, 0);
-    canopyRoof.castShadow = true;
     canopy.add(canopyRoof);
 
-    // Clock face on the station shelter
     const clockMesh = new THREE.Mesh(
       new THREE.CylinderGeometry(0.52, 0.52, 0.14, 18),
       new THREE.MeshStandardMaterial({ map: createClockTexture(), roughness: 0.4 })
@@ -767,16 +715,6 @@ export class SkyWorld {
     canopy.add(clockMesh);
     station.add(canopy);
 
-    // Ticket gate posts (kaisatsu)
-    const gateMat = new THREE.MeshStandardMaterial({ color: '#456b96', roughness: 0.5 });
-    [-1.4, 0.4].forEach((gx) => {
-      const kaisatsu = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.95, 1.5), gateMat);
-      kaisatsu.position.set(gx, 0.48, -2.8);
-      kaisatsu.castShadow = true;
-      station.add(kaisatsu);
-    });
-
-    // Cute stylized 2-car Sky Train parked beside the south platform!
     const trainGroup = new THREE.Group();
     trainGroup.position.set(0.4, 0.9, 6.4);
     const trainBodyMat = new THREE.MeshStandardMaterial({ color: '#f7f9fc', roughness: 0.45 });
@@ -786,11 +724,9 @@ export class SkyWorld {
       emissive: '#6cc0f5',
       emissiveIntensity: 0.35,
     });
-
     [-2.5, 2.5].forEach((cx) => {
       const car = new THREE.Mesh(new THREE.BoxGeometry(4.4, 1.75, 1.75), trainBodyMat);
       car.position.x = cx;
-      car.castShadow = true;
       const stripe = new THREE.Mesh(new THREE.BoxGeometry(4.44, 0.34, 1.79), trainStripeMat);
       stripe.position.set(cx, -0.25, 0);
       const win = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.56, 1.8), windowMat);
@@ -799,11 +735,10 @@ export class SkyWorld {
     });
     station.add(trainGroup);
     this.animatedProps.skyTrain = trainGroup;
-
     this.scene.add(station);
   }
 
-  _buildBridgesAndGates() {
+  _buildBridgesGatesAndPortals() {
     const plankMat = new THREE.MeshStandardMaterial({ color: '#b87f47', roughness: 0.82 });
     const railMat = new THREE.MeshStandardMaterial({ color: '#8f5d32', roughness: 0.8 });
 
@@ -823,12 +758,10 @@ export class SkyWorld {
       bridgeGroup.add(deck);
       this.walkableMeshes.push(deck);
 
-      // Wooden bridge railings along both sides
       if (bridge.orientation === 'vertical') {
         [-width / 2 + 0.14, width / 2 - 0.14].forEach((rx) => {
           const rail = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.22, length), railMat);
           rail.position.set(rx, 0.72, 0);
-          rail.castShadow = true;
           bridgeGroup.add(rail);
           for (let p = -length / 2 + 1; p <= length / 2 - 1; p += 2.2) {
             const post = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.9, 0.22), railMat);
@@ -840,7 +773,6 @@ export class SkyWorld {
         [-length / 2 + 0.14, length / 2 - 0.14].forEach((rz) => {
           const rail = new THREE.Mesh(new THREE.BoxGeometry(width, 0.22, 0.18), railMat);
           rail.position.set(0, 0.72, rz);
-          rail.castShadow = true;
           bridgeGroup.add(rail);
           for (let p = -width / 2 + 1; p <= width / 2 - 1; p += 2.2) {
             const post = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.9, 0.22), railMat);
@@ -849,10 +781,9 @@ export class SkyWorld {
           }
         });
       }
-
       this.scene.add(bridgeGroup);
 
-      // Mario 64-style Star Gate on locked bridges
+      // Mario 64-style Star Gate
       if (bridge.gatePos) {
         const targetIsland = ISLAND_BY_ID[bridge.targetIslandId];
         const gateGroup = new THREE.Group();
@@ -870,15 +801,12 @@ export class SkyWorld {
 
         const pL = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 3.2, 10), pillarMat);
         pL.position.set(-1.85, 1.6, 0);
-        pL.castShadow = true;
         const pR = pL.clone();
         pR.position.x = 1.85;
-
         const archBeam = new THREE.Mesh(new THREE.BoxGeometry(4.3, 0.26, 0.34), pillarMat);
         archBeam.position.set(0, 3.2, 0);
         gateGroup.add(pL, pR, archBeam);
 
-        // Shimmering barrier curtain (dissolves on unlock!)
         const barrier = new THREE.Mesh(
           new THREE.PlaneGeometry(3.45, 2.9),
           new THREE.MeshBasicMaterial({
@@ -891,7 +819,6 @@ export class SkyWorld {
         barrier.position.set(0, 1.5, 0);
         gateGroup.add(barrier);
 
-        // Big rotating 3D Star Emblem in the center of the barrier
         const starGeo = new THREE.ExtrudeGeometry(createStarShape(0.68, 0.32, 5), {
           depth: 0.24,
           bevelEnabled: true,
@@ -902,20 +829,17 @@ export class SkyWorld {
         starGeo.center();
         const starMesh = new THREE.Mesh(starGeo, goldMat);
         starMesh.position.set(0, 1.85, 0);
-        starMesh.castShadow = true;
         gateGroup.add(starMesh);
 
-        // Badge sprite ("★ 2 Local Market")
         const badgeSprite = new THREE.Sprite(
           new THREE.SpriteMaterial({
             map: createGateBadgeTexture(targetIsland.requiredStars, targetIsland.name),
             transparent: true,
-            depthTest: false,
+            depthTest: true,
           })
         );
-        badgeSprite.scale.set(2.9, 1.2, 1);
-        badgeSprite.position.set(0, 4.15, 0);
-        badgeSprite.renderOrder = 22;
+        badgeSprite.scale.set(2.5, 0.96, 1);
+        badgeSprite.position.set(0, 3.75, 0);
         gateGroup.add(badgeSprite);
 
         this.scene.add(gateGroup);
@@ -928,39 +852,103 @@ export class SkyWorld {
         });
       }
     }
+
+    // Glowing Mario 64-style Entrance Portals on each satellite island
+    for (const island of ISLANDS) {
+      if (!island.portalPos) continue;
+      const portalGroup = new THREE.Group();
+      portalGroup.position.set(island.portalPos.x, 0, island.portalPos.z);
+
+      const outerRing = new THREE.Mesh(
+        new THREE.RingGeometry(1.45, 1.95, 32),
+        new THREE.MeshBasicMaterial({
+          color: island.accent,
+          transparent: true,
+          opacity: 0.72,
+          side: THREE.DoubleSide,
+        })
+      );
+      outerRing.rotation.x = -Math.PI / 2;
+      outerRing.position.y = 0.08;
+
+      const innerPad = new THREE.Mesh(
+        new THREE.CircleGeometry(1.42, 32),
+        new THREE.MeshBasicMaterial({
+          color: '#fff6d6',
+          transparent: true,
+          opacity: 0.42,
+          side: THREE.DoubleSide,
+        })
+      );
+      innerPad.rotation.x = -Math.PI / 2;
+      innerPad.position.y = 0.07;
+
+      const beam = new THREE.Mesh(
+        new THREE.CylinderGeometry(1.55, 1.75, 2.2, 24, 1, true),
+        new THREE.MeshBasicMaterial({
+          color: island.accent,
+          transparent: true,
+          opacity: 0.16,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        })
+      );
+      beam.position.y = 1.1;
+
+      const signSprite = new THREE.Sprite(
+        new THREE.SpriteMaterial({
+          map: createPortalSignTexture(island, 'Step in to enter', false),
+          transparent: true,
+          depthTest: false,
+        })
+      );
+      signSprite.scale.set(4.1, 1.26, 1);
+      signSprite.position.set(0, 3.0, 0);
+      signSprite.renderOrder = 21;
+
+      // Clickable portal hitbox so clicking the glowing portal walks you straight there
+      const hitbox = new THREE.Mesh(
+        new THREE.CylinderGeometry(2.1, 2.1, 3.4, 12),
+        new THREE.MeshBasicMaterial({ visible: false })
+      );
+      hitbox.position.y = 1.7;
+      hitbox.userData.portalIslandId = island.id;
+      this.portalHitboxes.push(hitbox);
+
+      portalGroup.add(outerRing, innerPad, beam, signSprite, hitbox);
+      this.scene.add(portalGroup);
+      this.portals.set(island.id, {
+        island,
+        group: portalGroup,
+        outerRing,
+        innerPad,
+        beam,
+        signSprite,
+      });
+    }
   }
 
-  _buildNpcs() {
-    for (const npc of NPCS) {
+  _buildHubNpc() {
+    for (const npc of HUB_NPCS) {
       const char = buildChibiCharacter(npc.appearance);
       char.root.position.set(npc.position.x, 0, npc.position.z);
       char.root.rotation.y = npc.facing;
 
-      // Ground glow ring under NPC
-      const ringColor =
-        npc.role === 'study'
-          ? '#3b82c4'
-          : npc.role === 'archive'
-            ? '#59a585'
-            : npc.role === 'main'
-              ? '#e5a01d'
-              : '#df6f4f';
       const ring = new THREE.Mesh(
         new THREE.RingGeometry(0.68, 0.92, 24),
         new THREE.MeshBasicMaterial({
-          color: ringColor,
+          color: '#e5a01d',
           transparent: true,
           opacity: 0.55,
           side: THREE.DoubleSide,
         })
       );
       ring.rotation.x = -Math.PI / 2;
-      ring.position.y = 0.05;
+      ring.position.y = 0.06;
       char.root.add(ring);
 
-      // Invisible clickable cylinder hitbox for effortless mouse/tap interaction
       const hitbox = new THREE.Mesh(
-        new THREE.CylinderGeometry(1.05, 1.05, 2.9, 10),
+        new THREE.CylinderGeometry(1.1, 1.1, 2.9, 10),
         new THREE.MeshBasicMaterial({ visible: false })
       );
       hitbox.position.y = 1.45;
@@ -968,41 +956,17 @@ export class SkyWorld {
       char.root.add(hitbox);
       this.npcHitboxes.push(hitbox);
 
-      // Floating nameplate sprite
-      const badge = this._getNpcBadgeInfo(npc, 0);
       const label = buildNpcLabelSprite({
         name: npc.name,
         jpName: npc.jpName,
-        badgeText: badge.text,
-        badgeColor: badge.color,
+        badgeText: 'GUIDE',
+        badgeColor: '#d97724',
       });
       char.root.add(label);
 
       this.scene.add(char.root);
-      this.npcEntries.set(npc.id, {
-        npc,
-        char,
-        ring,
-        label,
-        baseFacing: npc.facing,
-      });
+      this.npcEntries.set(npc.id, { npc, char, ring, label });
     }
-  }
-
-  _getNpcBadgeInfo(npc, earnedStars = 0) {
-    if (npc.role === 'study') return { text: 'STUDY', color: '#2c5e8a' };
-    if (npc.role === 'archive') return { text: 'ARCHIVE', color: '#3b8265' };
-    if (npc.role === 'side') {
-      return earnedStars >= 1
-        ? { text: '★ DONE', color: '#2f7d57' }
-        : { text: '★ BONUS', color: '#d97724' };
-    }
-    const filled = '★'.repeat(Math.min(npc.maxStars, earnedStars));
-    const empty = '☆'.repeat(Math.max(0, npc.maxStars - earnedStars));
-    return {
-      text: `${filled}${empty}`,
-      color: earnedStars >= npc.maxStars ? '#2f7d57' : '#d9911e',
-    };
   }
 
   _buildPlayer(avatarId) {
@@ -1014,6 +978,28 @@ export class SkyWorld {
     this.player.root.position.copy(this.playerPos);
     this.player.root.rotation.y = this.playerFacing;
     this.scene.add(this.player.root);
+  }
+
+  _buildWayfindingArrow() {
+    // Sleek golden 3D directional pointer orbiting gently around the player's feet
+    const pivot = new THREE.Group();
+    const arrowMat = new THREE.MeshStandardMaterial({
+      color: '#ffd24d',
+      emissive: '#e59a18',
+      emissiveIntensity: 0.55,
+      roughness: 0.3,
+    });
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.68, 4), arrowMat);
+    cone.rotation.x = Math.PI / 2;
+    cone.position.set(0, 0.28, 1.45);
+    pivot.add(cone);
+
+    const stem = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.1, 0.35), arrowMat);
+    stem.position.set(0, 0.28, 1.0);
+    pivot.add(stem);
+
+    this.scene.add(pivot);
+    this.guideArrow = pivot;
   }
 
   _buildClickMarker() {
@@ -1049,8 +1035,11 @@ export class SkyWorld {
       const code = e.code;
       if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(code)) {
         this.keys.add(code);
-        this.moveTarget = null;
+        this.waypoints = [];
         this.clickMarker.visible = false;
+      } else if (code === 'KeyR') {
+        this.targetCameraYaw = 0;
+        this.cameraZoom = 1.0;
       } else if ((code === 'KeyE' || code === 'Space') && this.nearbyNpcId) {
         e.preventDefault();
         this.callbacks.onNpcInteract?.(this.nearbyNpcId);
@@ -1062,14 +1051,39 @@ export class SkyWorld {
     };
 
     this._onPointerDown = (e) => {
-      if (!this.inputEnabled || e.button !== 0) return;
+      if (!this.inputEnabled || (e.button !== 0 && e.button !== 2)) return;
+      this.pointerDownPos = { x: e.clientX, y: e.clientY, lastX: e.clientX };
+      this.isDraggingCamera = false;
+    };
+
+    this._onPointerMove = (e) => {
+      if (!this.inputEnabled || !this.pointerDownPos) return;
+      const totalDx = e.clientX - this.pointerDownPos.x;
+      const totalDy = e.clientY - this.pointerDownPos.y;
+      if (!this.isDraggingCamera && Math.hypot(totalDx, totalDy) > 6) {
+        this.isDraggingCamera = true;
+      }
+      if (this.isDraggingCamera) {
+        const stepDx = e.clientX - this.pointerDownPos.lastX;
+        this.targetCameraYaw -= stepDx * 0.0068;
+        this.pointerDownPos.lastX = e.clientX;
+      }
+    };
+
+    this._onPointerUp = (e) => {
+      if (!this.pointerDownPos) return;
+      const wasDrag = this.isDraggingCamera;
+      this.pointerDownPos = null;
+      this.isDraggingCamera = false;
+
+      if (!this.inputEnabled || wasDrag || e.button !== 0) return;
+
       const rect = this.renderer.domElement.getBoundingClientRect();
       this.pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
       this.pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
-
       this.raycaster.setFromCamera(this.pointer, this.camera);
 
-      // 1. Check NPC clicks first
+      // 1. Click Guide Hana
       const npcHits = this.raycaster.intersectObjects(this.npcHitboxes, false);
       if (npcHits.length > 0) {
         const npcId = npcHits[0].object.userData.npcId;
@@ -1079,17 +1093,12 @@ export class SkyWorld {
             this.playerPos.x - entry.npc.position.x,
             this.playerPos.z - entry.npc.position.z
           );
-          if (dist <= 3.8) {
-            this.moveTarget = null;
+          if (dist <= 3.6) {
+            this.waypoints = [];
             this.clickMarker.visible = false;
             this.callbacks.onNpcInteract?.(npcId);
           } else {
-            // Walk close to the NPC and auto-open dialogue on arrival
-            this.moveTarget = {
-              x: entry.npc.position.x,
-              z: entry.npc.position.z,
-              interactNpcId: npcId,
-            };
+            this.waypoints = [{ x: entry.npc.position.x, z: entry.npc.position.z, interactNpcId: npcId }];
             this.clickMarker.position.set(entry.npc.position.x, 0.08, entry.npc.position.z);
             this.clickMarker.visible = true;
           }
@@ -1097,13 +1106,21 @@ export class SkyWorld {
         }
       }
 
-      // 2. Check walkable ground/bridges click-to-move
+      // 2. Click a glowing island portal
+      const portalHits = this.raycaster.intersectObjects(this.portalHitboxes, false);
+      if (portalHits.length > 0) {
+        const targetIslandId = portalHits[0].object.userData.portalIslandId;
+        this.walkToIslandPortal(targetIslandId);
+        return;
+      }
+
+      // 3. Click walkable ground or bridge
       const groundHits = this.raycaster.intersectObjects(this.walkableMeshes, false);
       if (groundHits.length > 0) {
         const pt = groundHits[0].point;
         const evalRes = evaluateWalkable(pt.x, pt.z, this.unlockedIslands);
         if (evalRes.walkable) {
-          this.moveTarget = { x: pt.x, z: pt.z, interactNpcId: null };
+          this.waypoints = [{ x: pt.x, z: pt.z, interactNpcId: null }];
           this.clickMarker.position.set(pt.x, 0.08, pt.z);
           this.clickMarker.visible = true;
         } else if (evalRes.blockedByIslandId) {
@@ -1114,14 +1131,19 @@ export class SkyWorld {
 
     this._onWheel = (e) => {
       if (!this.inputEnabled) return;
-      this.cameraZoom = THREE.MathUtils.clamp(this.cameraZoom + e.deltaY * 0.0005, 0.78, 1.32);
+      this.cameraZoom = THREE.MathUtils.clamp(this.cameraZoom + e.deltaY * 0.00045, 0.78, 1.35);
     };
+
+    this._onContextMenu = (e) => e.preventDefault();
 
     window.addEventListener('resize', this._onResize);
     window.addEventListener('keydown', this._onKeyDown);
     window.addEventListener('keyup', this._onKeyUp);
     this.renderer.domElement.addEventListener('pointerdown', this._onPointerDown);
+    window.addEventListener('pointermove', this._onPointerMove);
+    window.addEventListener('pointerup', this._onPointerUp);
     this.renderer.domElement.addEventListener('wheel', this._onWheel, { passive: true });
+    this.renderer.domElement.addEventListener('contextmenu', this._onContextMenu);
   }
 
   _notifyLockedGate(islandId) {
@@ -1139,8 +1161,10 @@ export class SkyWorld {
     this.inputEnabled = enabled;
     if (!enabled) {
       this.keys.clear();
-      this.moveTarget = null;
+      this.waypoints = [];
       this.clickMarker.visible = false;
+      this.pointerDownPos = null;
+      this.isDraggingCamera = false;
     }
   }
 
@@ -1148,13 +1172,90 @@ export class SkyWorld {
     this.isPreviewMode = preview;
   }
 
-  syncProgress(state, celebrateIslandIds = []) {
-    // Update unlocked islands & Star Gates
+  setTalkFocus(focused) {
+    this.isTalkFocus = focused;
+  }
+
+  /**
+   * Smoothly auto-walks the player via the center hub toward the target island's glowing portal!
+   */
+  walkToIslandPortal(islandId) {
+    const island = ISLAND_BY_ID[islandId];
+    if (!island) return false;
+    if (!this.unlockedIslands.has(islandId)) {
+      this._notifyLockedGate(islandId);
+      return false;
+    }
+    if (!island.portalPos) {
+      // Walk back to Central Plaza
+      this.waypoints = [{ x: 0, z: 3.4, interactNpcId: null }];
+      this.clickMarker.position.set(0, 0.08, 3.4);
+      this.clickMarker.visible = true;
+      return true;
+    }
+
+    const queue = [];
+    // If not already aligned with that bridge, route cleanly through Plaza center first
+    const distFromCenter = Math.hypot(this.playerPos.x, this.playerPos.z);
+    const sameQuadrant =
+      (islandId === 'library' && Math.abs(this.playerPos.x) < 1.8 && this.playerPos.z < 0) ||
+      (islandId === 'station' && Math.abs(this.playerPos.x) < 1.8 && this.playerPos.z > 0) ||
+      (islandId === 'cafe' && Math.abs(this.playerPos.z) < 1.8 && this.playerPos.x < 0) ||
+      (islandId === 'market' && Math.abs(this.playerPos.z) < 1.8 && this.playerPos.x > 0);
+
+    if (!sameQuadrant && distFromCenter > 2.2) {
+      queue.push({ x: 0, z: 0.6, interactNpcId: null });
+    }
+    queue.push({ x: island.portalPos.x, z: island.portalPos.z, interactNpcId: null });
+
+    this.waypoints = queue;
+    this.clickMarker.position.set(island.portalPos.x, 0.08, island.portalPos.z);
+    this.clickMarker.visible = true;
+    return true;
+  }
+
+  /**
+   * Places the player gently on the bridge outside the island portal after exiting a scene.
+   */
+  returnFromIsland(islandId) {
+    const island = ISLAND_BY_ID[islandId];
+    if (!island) return;
+    const pos = island.exitPos || { x: 0, z: 4.0 };
+    this.playerPos.set(pos.x, 0, pos.z);
+    this.player.root.position.copy(this.playerPos);
+    // Face back toward Central Plaza
+    this.playerFacing = Math.atan2(-pos.x, -pos.z);
+    this.player.root.rotation.y = this.playerFacing;
+    this.waypoints = [];
+    this.clickMarker.visible = false;
+    this.portalCooldownUntil = performance.now() + 900;
+    this._updateIslandDetection();
+  }
+
+  /**
+   * Fast-travel smoothly to an island (or enter it cleanly if already unlocked).
+   */
+  warpToIsland(islandId) {
+    const island = ISLAND_BY_ID[islandId];
+    if (!island) return false;
+    if (!this.unlockedIslands.has(islandId)) {
+      this._notifyLockedGate(islandId);
+      return false;
+    }
+    const pos = island.spawn || { x: 0, z: 4.0 };
+    this.playerPos.set(pos.x, 0, pos.z);
+    this.player.root.position.copy(this.playerPos);
+    this.waypoints = [];
+    this.clickMarker.visible = false;
+    this._spawnStarBurst(this.playerPos.x, 1.0, this.playerPos.z, 14);
+    this._updateIslandDetection();
+    return true;
+  }
+
+  syncProgress(state, objective = null, celebrateIslandIds = []) {
+    this.objectiveTarget = objective;
     const nextUnlocked = new Set();
-    const totalStars = Object.values(state.scenarioResults || {}).reduce(
-      (sum, r) => sum + (r?.stars || 0),
-      0
-    );
+    const totalStars = getTotalStars(state);
 
     for (const island of ISLANDS) {
       const unlocked = totalStars >= island.requiredStars;
@@ -1168,44 +1269,30 @@ export class SkyWorld {
         gate.starMesh.visible = !unlocked;
         gate.badgeSprite.visible = !unlocked;
         if (shouldCelebrate) {
-          this._spawnStarBurst(gate.group.position.x, 1.8, gate.group.position.z);
+          this._spawnStarBurst(gate.group.position.x, 1.8, gate.group.position.z, 32);
         }
+      }
+
+      const portal = this.portals.get(island.id);
+      if (portal) {
+        portal.group.visible = unlocked;
+        const isTarget = objective?.targetIslandId === island.id;
+        let sub = 'Step in to enter';
+        if (island.type === 'library') {
+          sub = 'Always Open • Study & Archive';
+        } else {
+          const st = getIslandStars(island.id, state);
+          sub = isTarget ? `★ NEXT GOAL (${st.earned}/${st.total} ★)` : `Enter Scene • ★ ${st.earned}/${st.total}`;
+        }
+        const nextTex = createPortalSignTexture(island, sub, isTarget);
+        portal.signSprite.material.map?.dispose();
+        portal.signSprite.material.map = nextTex;
+        portal.signSprite.material.needsUpdate = true;
+        portal.outerRing.material.color.set(isTarget ? '#e5a01d' : island.accent);
+        portal.beam.material.color.set(isTarget ? '#f5b82e' : island.accent);
       }
     }
     this.unlockedIslands = nextUnlocked;
-
-    // Refresh NPC star badges
-    for (const [npcId, entry] of this.npcEntries.entries()) {
-      const earned = state.scenarioResults?.[npcId]?.stars || 0;
-      const badge = this._getNpcBadgeInfo(entry.npc, earned);
-      const nextSprite = buildNpcLabelSprite({
-        name: entry.npc.name,
-        jpName: entry.npc.jpName,
-        badgeText: badge.text,
-        badgeColor: badge.color,
-      });
-      entry.char.root.remove(entry.label);
-      entry.label.material.map?.dispose();
-      entry.label.material.dispose();
-      entry.label = nextSprite;
-      entry.char.root.add(nextSprite);
-    }
-  }
-
-  warpToIsland(islandId) {
-    const island = ISLAND_BY_ID[islandId];
-    if (!island) return false;
-    if (!this.unlockedIslands.has(islandId)) {
-      this._notifyLockedGate(islandId);
-      return false;
-    }
-    this.playerPos.set(island.spawn.x, 0, island.spawn.z);
-    this.player.root.position.copy(this.playerPos);
-    this.moveTarget = null;
-    this.clickMarker.visible = false;
-    this._spawnStarBurst(this.playerPos.x, 1.0, this.playerPos.z, 14);
-    this._updateIslandDetection();
-    return true;
   }
 
   _spawnStarBurst(x, y, z, count = 26) {
@@ -1242,32 +1329,44 @@ export class SkyWorld {
     const dt = Math.min(this.clock.getDelta(), 0.05);
     const t = this.clock.elapsedTime;
 
-    // 1. Update player movement
+    // Smooth camera yaw interpolation
+    this.cameraYaw += (this.targetCameraYaw - this.cameraYaw) * Math.min(1, dt * 10);
+
+    // 1. Player movement (camera-relative WASD + waypoint auto-walk)
     let vx = 0;
     let vz = 0;
-    const speed = 7.4;
+    const speed = 7.6;
 
     if (this.inputEnabled) {
-      if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) vz -= 1;
-      if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) vz += 1;
-      if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) vx -= 1;
-      if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) vx += 1;
+      let inputX = 0;
+      let inputZ = 0;
+      if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) inputZ -= 1;
+      if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) inputZ += 1;
+      if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) inputX -= 1;
+      if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) inputX += 1;
 
-      if (vx !== 0 || vz !== 0) {
-        const len = Math.hypot(vx, vz);
-        vx = (vx / len) * speed;
-        vz = (vz / len) * speed;
-      } else if (this.moveTarget) {
-        const dx = this.moveTarget.x - this.playerPos.x;
-        const dz = this.moveTarget.z - this.playerPos.z;
+      if (inputX !== 0 || inputZ !== 0) {
+        const len = Math.hypot(inputX, inputZ);
+        inputX /= len;
+        inputZ /= len;
+        // Rotate movement vector by current camera yaw so W always moves forward into view
+        const cosY = Math.cos(this.cameraYaw);
+        const sinY = Math.sin(this.cameraYaw);
+        vx = (inputX * cosY + inputZ * sinY) * speed;
+        vz = (-inputX * sinY + inputZ * cosY) * speed;
+      } else if (this.waypoints.length > 0) {
+        const wp = this.waypoints[0];
+        const dx = wp.x - this.playerPos.x;
+        const dz = wp.z - this.playerPos.z;
         const dist = Math.hypot(dx, dz);
-        const stopDist = this.moveTarget.interactNpcId ? 2.15 : 0.25;
+        const stopDist = wp.interactNpcId ? 2.1 : 0.45;
         if (dist <= stopDist) {
-          const interactId = this.moveTarget.interactNpcId;
-          this.moveTarget = null;
-          this.clickMarker.visible = false;
-          if (interactId) {
-            this.callbacks.onNpcInteract?.(interactId);
+          this.waypoints.shift();
+          if (this.waypoints.length === 0) {
+            this.clickMarker.visible = false;
+            if (wp.interactNpcId) {
+              this.callbacks.onNpcInteract?.(wp.interactNpcId);
+            }
           }
         } else {
           vx = (dx / dist) * speed;
@@ -1283,7 +1382,7 @@ export class SkyWorld {
       const resolved = resolveMovement(this.playerPos.x, this.playerPos.z, nextX, nextZ, this.unlockedIslands);
 
       if (resolved.blockedByIslandId && !resolved.moved) {
-        this.moveTarget = null;
+        this.waypoints = [];
         this.clickMarker.visible = false;
         this._notifyLockedGate(resolved.blockedByIslandId);
       }
@@ -1302,7 +1401,7 @@ export class SkyWorld {
       }
     }
 
-    // Animate chibi player limbs & bounce
+    // Animate chibi avatar
     this.player.root.position.set(this.playerPos.x, 0, this.playerPos.z);
     this.player.root.rotation.y = this.playerFacing;
     if (isMoving) {
@@ -1323,18 +1422,27 @@ export class SkyWorld {
 
     this._updateIslandDetection();
 
-    // 2. NPC idle animations & proximity detection
+    // 2. Check Mario 64-style glowing portal entry!
+    if (this.inputEnabled && performance.now() > this.portalCooldownUntil) {
+      const enteredIslandId = detectEnteredPortal(this.playerPos.x, this.playerPos.z, this.unlockedIslands);
+      if (enteredIslandId) {
+        this.waypoints = [];
+        this.clickMarker.visible = false;
+        this.callbacks.onEnterIslandScene?.(enteredIslandId);
+      }
+    }
+
+    // 3. Guide Hana proximity & friendly wave
     let closestNpcId = null;
-    let closestDist = 3.1;
     for (const [npcId, entry] of this.npcEntries.entries()) {
       const dist = Math.hypot(
         this.playerPos.x - entry.npc.position.x,
         this.playerPos.z - entry.npc.position.z
       );
-      entry.char.bodyRoot.position.y = Math.sin(t * 2.4 + entry.npc.position.x) * 0.035;
-      entry.ring.scale.setScalar(1 + Math.sin(t * 3.2) * 0.05);
+      entry.char.bodyRoot.position.y = Math.sin(t * 2.4) * 0.035;
+      entry.ring.scale.setScalar(1 + Math.sin(t * 3.2) * 0.06);
 
-      if (dist < 4.5) {
+      if (dist < 5.0) {
         const lookAngle = Math.atan2(
           this.playerPos.x - entry.npc.position.x,
           this.playerPos.z - entry.npc.position.z
@@ -1348,10 +1456,7 @@ export class SkyWorld {
         entry.char.rightArm.rotation.z *= 0.9;
       }
 
-      if (dist < closestDist) {
-        closestDist = dist;
-        closestNpcId = npcId;
-      }
+      if (dist < 3.2) closestNpcId = npcId;
     }
 
     if (closestNpcId !== this.nearbyNpcId) {
@@ -1359,7 +1464,30 @@ export class SkyWorld {
       this.callbacks.onNearbyNpcChange?.(closestNpcId);
     }
 
-    // 3. Animate Star Gates, Library Knowledge Orb, Clouds, Steam, Sakura, Burst Particles
+    // 4. Wayfinding golden 3D pointer arrow near player's feet
+    if (this.objectiveTarget?.targetPos && !this.isPreviewMode && !this.isTalkFocus) {
+      const tx = this.objectiveTarget.targetPos.x;
+      const tz = this.objectiveTarget.targetPos.z;
+      const dist = Math.hypot(tx - this.playerPos.x, tz - this.playerPos.z);
+      this.guideArrow.visible = dist > 2.8;
+      if (this.guideArrow.visible) {
+        this.guideArrow.position.set(this.playerPos.x, Math.sin(t * 4) * 0.08, this.playerPos.z);
+        this.guideArrow.rotation.y = Math.atan2(tx - this.playerPos.x, tz - this.playerPos.z);
+      }
+    } else {
+      this.guideArrow.visible = false;
+    }
+
+    // 5. Animate Portals, Star Gates, Clouds, Sakura, Steam, Burst Particles
+    for (const [id, portal] of this.portals.entries()) {
+      if (!portal.group.visible) continue;
+      const isTarget = this.objectiveTarget?.targetIslandId === id;
+      const pulse = 1 + Math.sin(t * (isTarget ? 4.4 : 2.6)) * (isTarget ? 0.1 : 0.05);
+      portal.outerRing.scale.setScalar(pulse);
+      portal.beam.material.opacity = (isTarget ? 0.24 : 0.12) + Math.sin(t * 3.5) * 0.05;
+      portal.signSprite.position.y = 3.0 + Math.sin(t * 2.2) * 0.12;
+    }
+
     for (const gate of this.starGates.values()) {
       if (!gate.unlocked) {
         gate.starMesh.rotation.y = t * 1.9;
@@ -1370,36 +1498,30 @@ export class SkyWorld {
 
     if (this.animatedProps.libraryOrb) {
       this.animatedProps.libraryOrb.rotation.y = t * 0.85;
-      this.animatedProps.libraryOrb.position.y = 6.9 + Math.sin(t * 2.1) * 0.22;
+      this.animatedProps.libraryOrb.position.y = 6.8 + Math.sin(t * 2.1) * 0.22;
     }
-
     if (this.animatedProps.skyTrain) {
       this.animatedProps.skyTrain.position.y = 0.9 + Math.sin(t * 1.8) * 0.08;
     }
-
     for (const cloud of this.clouds) {
       cloud.position.x += cloud.userData.speed * dt;
       if (cloud.position.x > 64) cloud.position.x = -64;
       cloud.position.y = cloud.userData.baseY + Math.sin(t * 0.6 + cloud.userData.phase) * 0.35;
     }
-
     for (const puff of this.steamPuffs) {
       const cycle = ((t * 0.55 + puff.userData.phase) % 2.2) / 2.2;
       puff.position.y = puff.userData.baseY + cycle * 1.9;
       puff.scale.setScalar(0.5 + cycle * 1.1);
       puff.material.opacity = (1 - cycle) * 0.58;
     }
-
     for (const petal of this.sakuraPetals) {
       petal.position.x += petal.userData.vx * dt;
       petal.position.y += petal.userData.vy * dt;
       petal.rotation.x = t * 1.6 + petal.userData.phase;
-      petal.rotation.y = t * 1.1;
       if (petal.position.y < 0.2 || petal.position.x > 14) {
         petal.position.set(-12 + Math.random() * 18, 6 + Math.random() * 3, (Math.random() - 0.5) * 18);
       }
     }
-
     for (let i = this.burstParticles.length - 1; i >= 0; i--) {
       const p = this.burstParticles[i];
       p.position.x += p.userData.vx * dt;
@@ -1419,24 +1541,42 @@ export class SkyWorld {
     }
 
     if (this.clickMarker.visible) {
-      const pulse = 1 + Math.sin(t * 8) * 0.16;
-      this.clickMarker.scale.setScalar(pulse);
+      this.clickMarker.scale.setScalar(1 + Math.sin(t * 8) * 0.16);
     }
 
-    // 4. Camera follow (3/4 lobby angle matching reference image)
+    // 6. Cozy, grounded 3/4 Follow Camera (Animal Crossing / Link's Awakening vibe!)
     if (this.isPreviewMode) {
-      // Gentle scenic overview orbit of the entire floating sky-archipelago!
-      const orbitAngle = t * 0.14;
-      this.camera.position.set(Math.sin(orbitAngle) * 34, 24, Math.cos(orbitAngle) * 34);
-      this.camera.lookAt(0, 0, -2);
+      // Calm gentle scenic sway looking over Central Plaza, Matcha Café, and Sky Library
+      const sway = Math.sin(t * 0.22) * 0.32;
+      const dist = 21;
+      this.camera.position.set(Math.sin(sway) * dist, 12.2, Math.cos(sway) * dist);
+      this.currentLookAt.set(0, 1.0, -3.5);
+      this.camera.lookAt(this.currentLookAt);
+    } else if (this.isTalkFocus) {
+      // Warm close-up framing when chatting with Guide Hana!
+      const hana = HUB_NPCS[0].position;
+      const midX = (this.playerPos.x + hana.x) * 0.5;
+      const midZ = (this.playerPos.z + hana.z) * 0.5;
+      const desiredX = midX + Math.sin(this.cameraYaw) * 6.5;
+      const desiredY = 4.2;
+      const desiredZ = midZ + Math.cos(this.cameraYaw) * 6.5;
+      this.camera.position.lerp(new THREE.Vector3(desiredX, desiredY, desiredZ), Math.min(1, dt * 6));
+      this.currentLookAt.lerp(new THREE.Vector3(midX, 1.25, midZ), Math.min(1, dt * 7));
+      this.camera.lookAt(this.currentLookAt);
     } else {
-      const desiredCamX = this.playerPos.x;
-      const desiredCamY = 17.5 * this.cameraZoom;
-      const desiredCamZ = this.playerPos.z + 18.2 * this.cameraZoom;
-      this.camera.position.x += (desiredCamX - this.camera.position.x) * Math.min(1, dt * 6);
-      this.camera.position.y += (desiredCamY - this.camera.position.y) * Math.min(1, dt * 6);
-      this.camera.position.z += (desiredCamZ - this.camera.position.z) * Math.min(1, dt * 6);
-      this.camera.lookAt(this.playerPos.x, 0.8, this.playerPos.z - 1.2);
+      const dist = 13.4 * this.cameraZoom;
+      const height = 9.0 * this.cameraZoom;
+      const desiredX = this.playerPos.x + Math.sin(this.cameraYaw) * dist;
+      const desiredY = height;
+      const desiredZ = this.playerPos.z + Math.cos(this.cameraYaw) * dist;
+
+      this.camera.position.x += (desiredX - this.camera.position.x) * Math.min(1, dt * 7);
+      this.camera.position.y += (desiredY - this.camera.position.y) * Math.min(1, dt * 7);
+      this.camera.position.z += (desiredZ - this.camera.position.z) * Math.min(1, dt * 7);
+
+      const targetLook = new THREE.Vector3(this.playerPos.x, 1.15, this.playerPos.z);
+      this.currentLookAt.lerp(targetLook, Math.min(1, dt * 8));
+      this.camera.lookAt(this.currentLookAt);
     }
 
     this.renderer.render(this.scene, this.camera);
@@ -1448,7 +1588,10 @@ export class SkyWorld {
     window.removeEventListener('keydown', this._onKeyDown);
     window.removeEventListener('keyup', this._onKeyUp);
     this.renderer.domElement.removeEventListener('pointerdown', this._onPointerDown);
+    window.removeEventListener('pointermove', this._onPointerMove);
+    window.removeEventListener('pointerup', this._onPointerUp);
     this.renderer.domElement.removeEventListener('wheel', this._onWheel);
+    this.renderer.domElement.removeEventListener('contextmenu', this._onContextMenu);
     this.renderer.dispose();
   }
 }

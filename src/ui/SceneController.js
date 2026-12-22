@@ -1,23 +1,26 @@
-import { NPC_BY_ID } from '../data/worldConfig.js';
+import {
+  AVATAR_BY_ID,
+  ISLAND_BY_ID,
+  SCENARIO_ENTRY_BY_ID,
+} from '../data/worldConfig.js';
 import { SCENARIOS } from '../data/japaneseContent.js';
 import { checkSentenceOrder } from '../engine/gameState.js';
 import {
-  SCRIPT_MODES,
   escapeHtml,
   formatJapaneseHtml,
   formatTileHtml,
 } from '../engine/japaneseFormatter.js';
+import { renderCharacterPortraitSvg } from './portraitRenderer.js';
 
-export class DialogueController {
-  constructor(rootEl, { getState, audio, onUpdateSettings, onArchivePhrases, onComplete, onClose, onWarpToIsland }) {
+export class SceneController {
+  constructor(rootEl, { getState, audio, onUpdateSettings, onArchivePhrases, onComplete, onExit }) {
     this.rootEl = rootEl;
     this.getState = getState;
     this.audio = audio;
     this.onUpdateSettings = onUpdateSettings;
     this.onArchivePhrases = onArchivePhrases;
     this.onComplete = onComplete;
-    this.onClose = onClose;
-    this.onWarpToIsland = onWarpToIsland;
+    this.onExit = onExit;
 
     this.session = null;
   }
@@ -26,26 +29,37 @@ export class DialogueController {
     return this.session !== null;
   }
 
-  open(npcId) {
-    const scenario = SCENARIOS[npcId];
-    const npc = NPC_BY_ID[npcId];
+  getActiveIslandId() {
+    return this.session?.island?.id || null;
+  }
+
+  openIsland(islandId, mode = 'main') {
+    const island = ISLAND_BY_ID[islandId];
+    if (!island || island.type !== 'scenario') return;
+
+    const scenarioId = mode === 'bonus' ? island.bonusScenarioId : island.mainScenarioId;
+    const scenario = SCENARIOS[scenarioId];
+    const npc = SCENARIO_ENTRY_BY_ID[scenarioId];
     if (!scenario || !npc) return;
 
     this.session = {
-      npcId,
-      npc,
+      island,
+      mode,
+      scenarioId,
       scenario,
+      npc,
       turnIndex: 0,
       mistakes: 0,
       hintsUsed: 0,
       turnPassed: false,
-      feedback: null, // { ok: boolean, npcJp, tip, newlyArchivedCount }
-      selectedChoiceId: null,
+      feedback: null,
       wrongChoiceIds: new Set(),
       selectedTileIds: [],
       hintedTileId: null,
       collectedPhraseIds: new Set(),
-      summary: null, // populated when scenario finishes
+      npcExpression: 'neutral',
+      playerExpression: 'neutral',
+      summary: null,
     };
 
     this.rootEl.classList.remove('hidden');
@@ -54,11 +68,12 @@ export class DialogueController {
   }
 
   close() {
+    const islandId = this.session?.island?.id || null;
     this.audio.stopSpeech();
     this.session = null;
     this.rootEl.classList.add('hidden');
     this.rootEl.innerHTML = '';
-    this.onClose?.();
+    this.onExit?.(islandId);
   }
 
   _speakCurrentLine(forceRateMode = null) {
@@ -78,15 +93,14 @@ export class DialogueController {
     const choice = turn.choices.find((c) => c.id === choiceId);
     if (!choice) return;
 
-    this.session.selectedChoiceId = choiceId;
-
     if (choice.correct) {
       this.session.turnPassed = true;
+      this.session.npcExpression = 'happy';
+      this.session.playerExpression = 'happy';
       const phraseIds = turn.phraseIds || [];
       phraseIds.forEach((id) => this.session.collectedPhraseIds.add(id));
-      if (phraseIds.length) {
-        this.onArchivePhrases?.(phraseIds);
-      }
+      if (phraseIds.length) this.onArchivePhrases?.(phraseIds);
+
       this.session.feedback = {
         ok: true,
         npcJp: choice.feedbackJp,
@@ -101,6 +115,8 @@ export class DialogueController {
     } else {
       this.session.mistakes += 1;
       this.session.wrongChoiceIds.add(choiceId);
+      this.session.npcExpression = 'oops';
+      this.session.playerExpression = 'oops';
       this.session.feedback = {
         ok: false,
         npcJp: choice.feedbackJp,
@@ -121,10 +137,10 @@ export class DialogueController {
     if (!this.session || this.session.turnPassed) return;
     if (this.session.selectedTileIds.includes(tileId)) return;
     this.session.selectedTileIds.push(tileId);
-    if (this.session.hintedTileId === tileId) {
-      this.session.hintedTileId = null;
-    }
+    if (this.session.hintedTileId === tileId) this.session.hintedTileId = null;
     this.session.feedback = null;
+    this.session.npcExpression = 'neutral';
+    this.session.playerExpression = 'neutral';
     this.render();
   }
 
@@ -140,7 +156,6 @@ export class DialogueController {
     const turn = this.session.scenario.turns[this.session.turnIndex];
     if (turn.type !== 'builder') return;
 
-    // Trim any misplaced tail tiles so the hint highlights the exact next needed tile
     let prefixLen = 0;
     while (
       prefixLen < this.session.selectedTileIds.length &&
@@ -165,11 +180,12 @@ export class DialogueController {
 
     if (check.isCorrect) {
       this.session.turnPassed = true;
+      this.session.npcExpression = 'happy';
+      this.session.playerExpression = 'happy';
       const phraseIds = turn.phraseIds || [];
       phraseIds.forEach((id) => this.session.collectedPhraseIds.add(id));
-      if (phraseIds.length) {
-        this.onArchivePhrases?.(phraseIds);
-      }
+      if (phraseIds.length) this.onArchivePhrases?.(phraseIds);
+
       this.session.feedback = {
         ok: true,
         npcJp: turn.successFeedbackJp,
@@ -183,6 +199,8 @@ export class DialogueController {
       });
     } else {
       this.session.mistakes += 1;
+      this.session.npcExpression = 'oops';
+      this.session.playerExpression = 'oops';
       this.session.feedback = {
         ok: false,
         npcJp: turn.wrongFeedbackJp,
@@ -202,13 +220,14 @@ export class DialogueController {
     if (!this.session) return;
     const nextIdx = this.session.turnIndex + 1;
     if (nextIdx >= this.session.scenario.turns.length) {
-      // Finish scenario & award stars!
       const result = this.onComplete?.({
-        npcId: this.session.npcId,
+        scenarioId: this.session.scenarioId,
         mistakes: this.session.mistakes,
         hintsUsed: this.session.hintsUsed,
         phraseIds: Array.from(this.session.collectedPhraseIds),
       });
+      this.session.npcExpression = 'celebrate';
+      this.session.playerExpression = 'celebrate';
       this.session.summary = result || { starsEarned: 1, newlyUnlockedIslands: [] };
       this.render();
       return;
@@ -217,10 +236,11 @@ export class DialogueController {
     this.session.turnIndex = nextIdx;
     this.session.turnPassed = false;
     this.session.feedback = null;
-    this.session.selectedChoiceId = null;
     this.session.wrongChoiceIds = new Set();
     this.session.selectedTileIds = [];
     this.session.hintedTileId = null;
+    this.session.npcExpression = 'neutral';
+    this.session.playerExpression = 'neutral';
     this.render();
     this._speakCurrentLine();
   }
@@ -228,41 +248,94 @@ export class DialogueController {
   render() {
     if (!this.session) return;
     const state = this.getState();
-    const { npc, scenario, summary } = this.session;
+    const { island, mode, scenario, npc, summary } = this.session;
+    const avatar = AVATAR_BY_ID[state.avatarId] || AVATAR_BY_ID.sora;
 
-    if (summary) {
-      this._renderSummary(state, npc, scenario, summary);
-      return;
-    }
+    const mainEarned = state.scenarioResults?.[island.mainScenarioId]?.stars || 0;
+    const bonusEarned = state.scenarioResults?.[island.bonusScenarioId]?.stars || 0;
+    const progressPct = summary
+      ? 100
+      : Math.round(((this.session.turnIndex + (this.session.turnPassed ? 1 : 0)) / scenario.turns.length) * 100);
 
+    const cardHtml = summary
+      ? this._renderSummaryCard(island, mode, scenario, npc, summary)
+      : this._renderTurnCard(state, scenario, npc);
+
+    this.rootEl.innerHTML = `
+      <div class="scene-backdrop" style="background-image:url('${island.sceneImage}')"></div>
+      <div class="scene-scrim"></div>
+
+      <div class="scene-layout">
+        <header class="scene-topbar">
+          <div class="scene-topbar-left">
+            <button type="button" class="scene-back-btn" data-scene-action="exit" id="btn-scene-back">
+              ← Sky Hub
+            </button>
+            <div class="scene-title-pill">
+              <span>${island.icon}</span>
+              <strong>${escapeHtml(island.name)}</strong>
+            </div>
+            <div class="scene-mode-switch" role="tablist" aria-label="Activity mode">
+              <button type="button" class="mode-pill ${mode === 'main' ? 'active' : ''}" data-scene-mode="main" id="btn-scene-mode-main">
+                Story ★ ${mainEarned}/3
+              </button>
+              <button type="button" class="mode-pill ${mode === 'bonus' ? 'active' : ''}" data-scene-mode="bonus" id="btn-scene-mode-bonus">
+                Bonus Drill ★ ${bonusEarned}/1
+              </button>
+            </div>
+          </div>
+
+          <div class="scene-topbar-right">
+            <div class="scene-progress-wrap" aria-label="Progress">
+              <span class="scene-progress-label">${summary ? 'Done' : `${this.session.turnIndex + 1} / ${scenario.turns.length}`}</span>
+              <div class="scene-progress-track">
+                <div class="scene-progress-fill" style="width:${progressPct}%"></div>
+              </div>
+            </div>
+            <button type="button" class="scene-icon-btn ${state.showEnglish ? 'active' : ''}" data-scene-action="toggle-en" id="btn-scene-en">
+              ${state.showEnglish ? 'EN On' : 'EN Off'}
+            </button>
+            <button type="button" class="scene-icon-btn" data-scene-action="replay" title="Replay Japanese voice">🔊</button>
+            <button type="button" class="scene-icon-btn" data-scene-action="replay-slow" title="Play slowly">🐢</button>
+          </div>
+        </header>
+
+        <div class="scene-stage">
+          <div class="stage-character left ${this.session.turnPassed ? 'reacting' : ''}">
+            ${renderCharacterPortraitSvg(avatar, { expression: this.session.playerExpression, flip: false })}
+            <span class="stage-nametag">${escapeHtml(avatar.name)}</span>
+          </div>
+
+          <div class="stage-character right ${!this.session.turnPassed ? 'speaking' : 'reacting'}">
+            ${renderCharacterPortraitSvg(npc.appearance, { expression: this.session.npcExpression, flip: true })}
+            <span class="stage-nametag">${escapeHtml(npc.name)} • ${escapeHtml(npc.jpName)}</span>
+          </div>
+        </div>
+
+        <section class="scene-dialogue-card" aria-live="polite">
+          ${cardHtml}
+        </section>
+      </div>
+    `;
+
+    this._bindEvents();
+  }
+
+  _renderTurnCard(state, scenario, npc) {
     const turn = scenario.turns[this.session.turnIndex];
-    const pipsHtml = scenario.turns
-      .map((_, i) => {
-        const cls = i < this.session.turnIndex ? 'done' : i === this.session.turnIndex ? 'current' : '';
-        return `<span class="turn-pip ${cls}" aria-hidden="true"></span>`;
-      })
-      .join('');
 
-    const scriptButtons = [
-      { mode: SCRIPT_MODES.ROMAJI_KANA, label: 'Romaji' },
-      { mode: SCRIPT_MODES.FURIGANA, label: 'Furigana' },
-      { mode: SCRIPT_MODES.PURE, label: '日本語' },
-    ]
-      .map(
-        (s) =>
-          `<button type="button" class="tool-chip ${state.scriptMode === s.mode ? 'active' : ''}" data-action="script" data-mode="${s.mode}">${s.label}</button>`
-      )
-      .join('');
-
-    let interactionHtml = '';
+    let bodyHtml = '';
     if (turn.type === 'choice') {
-      const choicesHtml = turn.choices
+      const visibleChoices = this.session.turnPassed
+        ? turn.choices.filter((c) => c.correct)
+        : turn.choices;
+      const choicesHtml = visibleChoices
         .map((c) => {
-          let stateClass = '';
-          if (this.session.turnPassed && c.correct) stateClass = 'correct';
-          else if (this.session.wrongChoiceIds.has(c.id)) stateClass = 'wrong';
+          let cls = '';
+          if (this.session.turnPassed && c.correct) cls = 'correct';
+          else if (this.session.wrongChoiceIds.has(c.id)) cls = 'wrong';
           return `
-            <button type="button" class="choice-btn ${stateClass}" data-action="choice" data-choice-id="${c.id}" ${this.session.turnPassed ? 'disabled' : ''}>
+            <button type="button" class="choice-btn ${cls}" data-scene-choice="${c.id}" ${this.session.turnPassed ? 'disabled' : ''}>
               ${formatJapaneseHtml(c.jp, state.scriptMode)}
               ${state.showEnglish ? `<span class="choice-en">${escapeHtml(c.jp.en)}</span>` : ''}
             </button>
@@ -270,7 +343,7 @@ export class DialogueController {
         })
         .join('');
 
-      interactionHtml = `
+      bodyHtml = `
         <p class="prompt-caption"><span>${escapeHtml(turn.prompt)}</span></p>
         <div class="choices-list">${choicesHtml}</div>
       `;
@@ -278,11 +351,11 @@ export class DialogueController {
       const tileMap = Object.fromEntries(turn.tiles.map((t) => [t.id, t]));
       const trayHtml =
         this.session.selectedTileIds.length === 0
-          ? `<span class="builder-placeholder">Tap Japanese blocks below in order to build: “${escapeHtml(turn.targetEn)}”</span>`
+          ? `<span class="builder-placeholder">Tap the blocks in order to say: “${escapeHtml(turn.targetEn)}”</span>`
           : this.session.selectedTileIds
               .map(
                 (id) => `
-                  <button type="button" class="word-tile selected" data-action="remove-tile" data-tile-id="${id}" ${this.session.turnPassed ? 'disabled' : ''}>
+                  <button type="button" class="word-tile selected" data-scene-remove-tile="${id}" ${this.session.turnPassed ? 'disabled' : ''}>
                     ${formatTileHtml(tileMap[id], state.scriptMode)}
                   </button>
                 `
@@ -294,14 +367,14 @@ export class DialogueController {
           const used = this.session.selectedTileIds.includes(tile.id);
           const hinted = this.session.hintedTileId === tile.id;
           return `
-            <button type="button" class="word-tile ${used ? 'used' : ''} ${hinted ? 'hinted' : ''}" data-action="add-tile" data-tile-id="${tile.id}" ${used || this.session.turnPassed ? 'disabled' : ''}>
+            <button type="button" class="word-tile ${used ? 'used' : ''} ${hinted ? 'hinted' : ''}" data-scene-add-tile="${tile.id}" ${used || this.session.turnPassed ? 'disabled' : ''}>
               ${formatTileHtml(tile, state.scriptMode)}
             </button>
           `;
         })
         .join('');
 
-      interactionHtml = `
+      bodyHtml = `
         <p class="prompt-caption">
           <span>🧩 ${escapeHtml(turn.prompt)}</span>
           <span>Target: <em>${escapeHtml(turn.targetEn)}</em></span>
@@ -314,10 +387,10 @@ export class DialogueController {
             : `
           <div class="builder-actions">
             <div style="display:flex;gap:8px;">
-              <button type="button" class="secondary-btn" data-action="builder-hint">💡 Hint</button>
-              <button type="button" class="secondary-btn" data-action="builder-clear">Clear</button>
+              <button type="button" class="secondary-btn" data-scene-action="builder-hint">💡 Hint</button>
+              <button type="button" class="secondary-btn" data-scene-action="builder-clear">Clear</button>
             </div>
-            <button type="button" class="primary-btn" data-action="builder-check" ${this.session.selectedTileIds.length === 0 ? 'disabled' : ''}>
+            <button type="button" class="primary-btn" data-scene-action="builder-check" ${this.session.selectedTileIds.length === 0 ? 'disabled' : ''}>
               Check Sentence
             </button>
           </div>
@@ -342,10 +415,10 @@ export class DialogueController {
               ? `
             <div class="feedback-footer">
               <span class="archived-tag">
-                ${fb.archivedCount > 0 ? `📖 Archived ${fb.archivedCount} phrase${fb.archivedCount > 1 ? 's' : ''} to Sky Library` : '✓ Great response'}
+                ${fb.archivedCount > 0 ? `📖 Saved ${fb.archivedCount} phrase${fb.archivedCount > 1 ? 's' : ''} to Sky Library` : '✓ Great reply'}
               </span>
-              <button type="button" class="primary-btn" data-action="next-turn" id="btn-dialogue-next">
-                ${isLast ? 'Finish & Claim Stars ★' : 'Continue →'}
+              <button type="button" class="primary-btn" data-scene-action="next-turn" id="btn-scene-next">
+                ${isLast ? 'Finish & Claim ★' : 'Next →'}
               </button>
             </div>
           `
@@ -355,123 +428,97 @@ export class DialogueController {
       `;
     }
 
-    this.rootEl.innerHTML = `
-      <div class="dialogue-top">
-        <div class="speaker-meta">
-          <div class="speaker-badge" style="background:${npc.appearance.outfit}">${escapeHtml(npc.name.charAt(0))}</div>
-          <div>
-            <div class="speaker-name">${escapeHtml(npc.name)} <span style="font-family:var(--font-jp);font-weight:500;color:var(--ink-secondary);font-size:0.86rem;">(${escapeHtml(npc.jpName)})</span></div>
-            <div class="speaker-role">${escapeHtml(scenario.title)}</div>
-          </div>
-        </div>
-        <div class="dialogue-tools">
-          <div class="turn-pips" aria-label="Turn ${this.session.turnIndex + 1} of ${scenario.turns.length}">${pipsHtml}</div>
-          ${scriptButtons}
-          <button type="button" class="tool-chip ${state.showEnglish ? 'active' : ''}" data-action="toggle-en" id="btn-dialogue-en">
-            ${state.showEnglish ? 'EN Shown' : 'Show EN'}
-          </button>
-          <button type="button" class="tool-chip" data-action="replay" title="Replay Japanese voice">🔊 Replay</button>
-          <button type="button" class="tool-chip" data-action="replay-slow" title="Play slowly">🐢 Slow</button>
-          <button type="button" class="close-btn" data-action="close" aria-label="Close dialogue">✕</button>
-        </div>
-      </div>
-
-      <div class="npc-bubble">
+    return `
+      <div class="scene-npc-line">
+        <div class="scene-speaker-chip" style="color:${npc.appearance.outfit}">${escapeHtml(npc.name)}</div>
         ${formatJapaneseHtml(turn.npcLine, state.scriptMode)}
         ${state.showEnglish ? `<div class="en-translation">${escapeHtml(turn.npcLine.en)}</div>` : ''}
       </div>
-
-      ${interactionHtml}
+      ${bodyHtml}
       ${feedbackHtml}
     `;
-
-    this._bindDomActions();
   }
 
-  _renderSummary(state, npc, scenario, summary) {
+  _renderSummaryCard(island, mode, scenario, npc, summary) {
     const maxStars = npc.maxStars || 1;
     const filled = '★'.repeat(summary.starsEarned);
     const empty = '☆'.repeat(Math.max(0, maxStars - summary.starsEarned));
 
     const gateBanners = (summary.newlyUnlockedIslands || [])
       .map(
-        (island) => `
+        (isl) => `
           <div class="gate-unlock-banner">
             <div>
-              <strong>✨ Star Gate Unlocked: ${escapeHtml(island.name)}!</strong>
+              <strong>✨ New Bridge Unlocked: ${escapeHtml(isl.name)}!</strong>
               <div style="font-size:0.84rem;color:var(--ink-secondary);margin-top:2px;">
-                The glowing ★ ${island.requiredStars} bridge barrier is now open!
+                Return to the Sky Hub to watch the ★ ${isl.requiredStars} Star Gate open!
               </div>
             </div>
-            <button type="button" class="primary-btn" data-action="warp-island" data-island-id="${island.id}">
-              Visit ${escapeHtml(island.name)} →
-            </button>
           </div>
         `
       )
       .join('');
 
-    this.rootEl.innerHTML = `
+    const otherMode = mode === 'main' ? 'bonus' : 'main';
+    const otherLabel = mode === 'main' ? 'Try Bonus Drill (+1 ★)' : 'Play Main Story';
+
+    return `
       <div class="summary-card">
-        <div class="summary-stars" aria-label="Earned ${summary.starsEarned} out of ${maxStars} stars">${filled}${empty}</div>
+        <div class="summary-stars">${filled}${empty}</div>
         <h2 class="summary-title">${escapeHtml(scenario.title)} Complete!</h2>
         <p class="summary-sub">
-          You earned <strong>${summary.starsEarned} / ${maxStars} ★</strong>
-          (${this.session.mistakes} ${this.session.mistakes === 1 ? 'retry' : 'retries'}, ${this.session.hintsUsed} ${this.session.hintsUsed === 1 ? 'hint' : 'hints'}).
-          ${this.session.collectedPhraseIds.size > 0 ? `${this.session.collectedPhraseIds.size} phrases saved to your Sky Library Archive!` : ''}
+          Earned <strong>${summary.starsEarned} / ${maxStars} ★</strong>
+          ${this.session.collectedPhraseIds.size > 0 ? `• ${this.session.collectedPhraseIds.size} phrases archived in Sky Library!` : ''}
         </p>
         ${gateBanners}
         <div class="summary-actions">
-          <button type="button" class="secondary-btn" data-action="replay-scenario">Practice Again</button>
-          <button type="button" class="primary-btn" data-action="close" id="btn-summary-done">Back to Island</button>
+          <button type="button" class="secondary-btn" data-scene-mode="${otherMode}">${otherLabel}</button>
+          <button type="button" class="primary-btn" data-scene-action="exit" id="btn-summary-return">
+            Return to Sky Hub →
+          </button>
         </div>
       </div>
     `;
-
-    this._bindDomActions();
   }
 
-  _bindDomActions() {
-    this.rootEl.querySelectorAll('[data-action]').forEach((el) => {
+  _bindEvents() {
+    this.rootEl.querySelectorAll('[data-scene-action]').forEach((el) => {
       el.addEventListener('click', () => {
-        const action = el.dataset.action;
-        if (action === 'close') {
-          this.close();
-        } else if (action === 'choice') {
-          this._handleChoiceClick(el.dataset.choiceId);
-        } else if (action === 'add-tile') {
-          this._handleAddTile(el.dataset.tileId);
-        } else if (action === 'remove-tile') {
-          this._handleRemoveTile(el.dataset.tileId);
-        } else if (action === 'builder-hint') {
-          this._handleBuilderHint();
-        } else if (action === 'builder-clear') {
-          this.session.selectedTileIds = [];
-          this.session.feedback = null;
-          this.render();
-        } else if (action === 'builder-check') {
-          this._handleBuilderCheck();
-        } else if (action === 'next-turn') {
-          this._handleNextTurn();
-        } else if (action === 'replay') {
-          this._speakCurrentLine('normal');
-        } else if (action === 'replay-slow') {
-          this._speakCurrentLine('slow');
-        } else if (action === 'toggle-en') {
+        const action = el.dataset.sceneAction;
+        if (action === 'exit') this.close();
+        else if (action === 'replay') this._speakCurrentLine('normal');
+        else if (action === 'replay-slow') this._speakCurrentLine('slow');
+        else if (action === 'toggle-en') {
           const st = this.getState();
           this.onUpdateSettings?.({ showEnglish: !st.showEnglish });
           this.render();
-        } else if (action === 'script') {
-          this.onUpdateSettings?.({ scriptMode: el.dataset.mode });
+        } else if (action === 'builder-hint') this._handleBuilderHint();
+        else if (action === 'builder-clear') {
+          this.session.selectedTileIds = [];
+          this.session.feedback = null;
           this.render();
-        } else if (action === 'replay-scenario') {
-          this.open(this.session.npcId);
-        } else if (action === 'warp-island') {
-          const islandId = el.dataset.islandId;
-          this.close();
-          this.onWarpToIsland?.(islandId);
-        }
+        } else if (action === 'builder-check') this._handleBuilderCheck();
+        else if (action === 'next-turn') this._handleNextTurn();
       });
+    });
+
+    this.rootEl.querySelectorAll('[data-scene-mode]').forEach((el) => {
+      el.addEventListener('click', () => {
+        if (!this.session) return;
+        this.openIsland(this.session.island.id, el.dataset.sceneMode);
+      });
+    });
+
+    this.rootEl.querySelectorAll('[data-scene-choice]').forEach((el) => {
+      el.addEventListener('click', () => this._handleChoiceClick(el.dataset.sceneChoice));
+    });
+
+    this.rootEl.querySelectorAll('[data-scene-add-tile]').forEach((el) => {
+      el.addEventListener('click', () => this._handleAddTile(el.dataset.sceneAddTile));
+    });
+
+    this.rootEl.querySelectorAll('[data-scene-remove-tile]').forEach((el) => {
+      el.addEventListener('click', () => this._handleRemoveTile(el.dataset.sceneRemoveTile));
     });
   }
 }
