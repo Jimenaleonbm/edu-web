@@ -14,10 +14,9 @@ export function escapeHtml(str) {
 }
 
 /**
- * Formats a structured Japanese utterance object into safe HTML for the active script mode.
- * @param {{ romaji: string, kana: string, kanji?: string, furigana?: Array<{text: string, rt?: string}> }} jp
- * @param {string} scriptMode
- * @returns {string}
+ * Formats a structured Japanese utterance for the active script mode.
+ * Default (romaji_kana) is Romaji-first for true zero-Japanese beginners,
+ * with Hiragana/Katakana gently below.
  */
 export function formatJapaneseHtml(jp, scriptMode = SCRIPT_MODES.ROMAJI_KANA) {
   if (!jp) return '';
@@ -30,24 +29,23 @@ export function formatJapaneseHtml(jp, scriptMode = SCRIPT_MODES.ROMAJI_KANA) {
   if (scriptMode === SCRIPT_MODES.FURIGANA) {
     if (Array.isArray(jp.furigana) && jp.furigana.length > 0) {
       const rubyHtml = jp.furigana
-        .map((seg) => {
-          if (seg.rt) {
-            return `<ruby>${escapeHtml(seg.text)}<rt>${escapeHtml(seg.rt)}</rt></ruby>`;
-          }
-          return escapeHtml(seg.text);
-        })
+        .map((seg) =>
+          seg.rt
+            ? `<ruby>${escapeHtml(seg.text)}<rt>${escapeHtml(seg.rt)}</rt></ruby>`
+            : escapeHtml(seg.text)
+        )
         .join('');
       return `<span class="jp-primary jp-ruby">${rubyHtml}</span>`;
     }
     return `<span class="jp-primary">${escapeHtml(jp.kanji || jp.kana)}</span>`;
   }
 
-  // Default: romaji_kana
-  return `<span class="jp-primary">${escapeHtml(jp.kana || jp.kanji)}</span><span class="jp-romaji">${escapeHtml(jp.romaji)}</span>`;
+  // Default: Romaji-first (big, friendly) + Kana gently underneath
+  return `<span class="jp-primary jp-romaji-hero">${escapeHtml(jp.romaji)}</span><span class="jp-sub-kana">${escapeHtml(jp.kana || jp.kanji)}</span>`;
 }
 
 /**
- * Formats a compact Japanese tile (for sentence builder blocks) for the active script mode.
+ * Formats a compact word tile for the sentence builder.
  */
 export function formatTileHtml(tile, scriptMode = SCRIPT_MODES.ROMAJI_KANA) {
   if (!tile) return '';
@@ -67,7 +65,8 @@ export function formatTileHtml(tile, scriptMode = SCRIPT_MODES.ROMAJI_KANA) {
     }
     return `<span class="tile-main">${escapeHtml(tile.kanji || tile.kana)}</span>`;
   }
-  return `<span class="tile-main">${escapeHtml(tile.kana)}</span><span class="tile-sub">${escapeHtml(tile.romaji)}</span>`;
+  // Romaji-first tile for absolute beginners
+  return `<span class="tile-main tile-romaji">${escapeHtml(tile.romaji)}</span><span class="tile-sub">${escapeHtml(tile.kana)}</span>`;
 }
 
 export function getSpeechText(jp) {

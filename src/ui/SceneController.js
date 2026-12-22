@@ -3,14 +3,13 @@ import {
   ISLAND_BY_ID,
   SCENARIO_ENTRY_BY_ID,
 } from '../data/worldConfig.js';
-import { SCENARIOS } from '../data/japaneseContent.js';
+import { PHRASE_BY_ID, SCENARIOS } from '../data/japaneseContent.js';
 import { checkSentenceOrder } from '../engine/gameState.js';
 import {
   escapeHtml,
   formatJapaneseHtml,
   formatTileHtml,
 } from '../engine/japaneseFormatter.js';
-import { renderCharacterPortraitSvg } from './portraitRenderer.js';
 
 export class SceneController {
   constructor(rootEl, { getState, audio, onUpdateSettings, onArchivePhrases, onComplete, onExit }) {
@@ -29,11 +28,7 @@ export class SceneController {
     return this.session !== null;
   }
 
-  getActiveIslandId() {
-    return this.session?.island?.id || null;
-  }
-
-  openIsland(islandId, mode = 'main') {
+  openIsland(islandId, mode = 'main', { skipWarmup = false } = {}) {
     const island = ISLAND_BY_ID[islandId];
     if (!island || island.type !== 'scenario') return;
 
@@ -42,12 +37,15 @@ export class SceneController {
     const npc = SCENARIO_ENTRY_BY_ID[scenarioId];
     if (!scenario || !npc) return;
 
+    const hasWarmup = !skipWarmup && Array.isArray(scenario.warmup) && scenario.warmup.length > 0;
+
     this.session = {
       island,
       mode,
       scenarioId,
       scenario,
       npc,
+      phase: hasWarmup ? 'warmup' : 'chat', // 'warmup' | 'chat' | 'summary'
       turnIndex: 0,
       mistakes: 0,
       hintsUsed: 0,
@@ -57,14 +55,16 @@ export class SceneController {
       selectedTileIds: [],
       hintedTileId: null,
       collectedPhraseIds: new Set(),
-      npcExpression: 'neutral',
-      playerExpression: 'neutral',
+      npcMood: 'neutral', // 'neutral' | 'happy' | 'oops' | 'celebrate'
+      playerMood: 'neutral',
       summary: null,
     };
 
     this.rootEl.classList.remove('hidden');
     this.render();
-    this._speakCurrentLine();
+    if (!hasWarmup) {
+      this._speakCurrentLine();
+    }
   }
 
   close() {
@@ -76,8 +76,15 @@ export class SceneController {
     this.onExit?.(islandId);
   }
 
+  _startChatFromWarmup() {
+    if (!this.session) return;
+    this.session.phase = 'chat';
+    this.render();
+    this._speakCurrentLine();
+  }
+
   _speakCurrentLine(forceRateMode = null) {
-    if (!this.session || this.session.summary) return;
+    if (!this.session || this.session.phase !== 'chat') return;
     const turn = this.session.scenario.turns[this.session.turnIndex];
     const state = this.getState();
     this.audio.speakJapanese(turn.npcLine, {
@@ -95,8 +102,8 @@ export class SceneController {
 
     if (choice.correct) {
       this.session.turnPassed = true;
-      this.session.npcExpression = 'happy';
-      this.session.playerExpression = 'happy';
+      this.session.npcMood = 'happy';
+      this.session.playerMood = 'happy';
       const phraseIds = turn.phraseIds || [];
       phraseIds.forEach((id) => this.session.collectedPhraseIds.add(id));
       if (phraseIds.length) this.onArchivePhrases?.(phraseIds);
@@ -115,8 +122,8 @@ export class SceneController {
     } else {
       this.session.mistakes += 1;
       this.session.wrongChoiceIds.add(choiceId);
-      this.session.npcExpression = 'oops';
-      this.session.playerExpression = 'oops';
+      this.session.npcMood = 'oops';
+      this.session.playerMood = 'oops';
       this.session.feedback = {
         ok: false,
         npcJp: choice.feedbackJp,
@@ -139,8 +146,8 @@ export class SceneController {
     this.session.selectedTileIds.push(tileId);
     if (this.session.hintedTileId === tileId) this.session.hintedTileId = null;
     this.session.feedback = null;
-    this.session.npcExpression = 'neutral';
-    this.session.playerExpression = 'neutral';
+    this.session.npcMood = 'neutral';
+    this.session.playerMood = 'neutral';
     this.render();
   }
 
@@ -180,8 +187,8 @@ export class SceneController {
 
     if (check.isCorrect) {
       this.session.turnPassed = true;
-      this.session.npcExpression = 'happy';
-      this.session.playerExpression = 'happy';
+      this.session.npcMood = 'happy';
+      this.session.playerMood = 'happy';
       const phraseIds = turn.phraseIds || [];
       phraseIds.forEach((id) => this.session.collectedPhraseIds.add(id));
       if (phraseIds.length) this.onArchivePhrases?.(phraseIds);
@@ -199,8 +206,8 @@ export class SceneController {
       });
     } else {
       this.session.mistakes += 1;
-      this.session.npcExpression = 'oops';
-      this.session.playerExpression = 'oops';
+      this.session.npcMood = 'oops';
+      this.session.playerMood = 'oops';
       this.session.feedback = {
         ok: false,
         npcJp: turn.wrongFeedbackJp,
@@ -226,8 +233,9 @@ export class SceneController {
         hintsUsed: this.session.hintsUsed,
         phraseIds: Array.from(this.session.collectedPhraseIds),
       });
-      this.session.npcExpression = 'celebrate';
-      this.session.playerExpression = 'celebrate';
+      this.session.phase = 'summary';
+      this.session.npcMood = 'celebrate';
+      this.session.playerMood = 'celebrate';
       this.session.summary = result || { starsEarned: 1, newlyUnlockedIslands: [] };
       this.render();
       return;
@@ -239,27 +247,52 @@ export class SceneController {
     this.session.wrongChoiceIds = new Set();
     this.session.selectedTileIds = [];
     this.session.hintedTileId = null;
-    this.session.npcExpression = 'neutral';
-    this.session.playerExpression = 'neutral';
+    this.session.npcMood = 'neutral';
+    this.session.playerMood = 'neutral';
     this.render();
     this._speakCurrentLine();
+  }
+
+  _moodBadge(mood) {
+    if (mood === 'celebrate') return '🎉';
+    if (mood === 'happy') return '✨';
+    if (mood === 'oops') return '💡';
+    return '';
   }
 
   render() {
     if (!this.session) return;
     const state = this.getState();
-    const { island, mode, scenario, npc, summary } = this.session;
+    const { island, mode, scenario, npc, phase, summary } = this.session;
     const avatar = AVATAR_BY_ID[state.avatarId] || AVATAR_BY_ID.sora;
 
     const mainEarned = state.scenarioResults?.[island.mainScenarioId]?.stars || 0;
     const bonusEarned = state.scenarioResults?.[island.bonusScenarioId]?.stars || 0;
-    const progressPct = summary
-      ? 100
-      : Math.round(((this.session.turnIndex + (this.session.turnPassed ? 1 : 0)) / scenario.turns.length) * 100);
+    const progressPct =
+      phase === 'summary'
+        ? 100
+        : phase === 'warmup'
+          ? 8
+          : Math.round(((this.session.turnIndex + (this.session.turnPassed ? 1 : 0)) / scenario.turns.length) * 100);
 
-    const cardHtml = summary
-      ? this._renderSummaryCard(island, mode, scenario, npc, summary)
-      : this._renderTurnCard(state, scenario, npc);
+    const progressLabel =
+      phase === 'summary'
+        ? 'Done'
+        : phase === 'warmup'
+          ? 'Warm-Up'
+          : `${this.session.turnIndex + 1} / ${scenario.turns.length}`;
+
+    let cardHtml = '';
+    if (phase === 'warmup') {
+      cardHtml = this._renderWarmupCard(state, scenario, npc);
+    } else if (phase === 'summary') {
+      cardHtml = this._renderSummaryCard(island, mode, scenario, npc, summary);
+    } else {
+      cardHtml = this._renderTurnCard(state, scenario, npc);
+    }
+
+    const playerBadge = this._moodBadge(this.session.playerMood);
+    const npcBadge = this._moodBadge(this.session.npcMood);
 
     this.rootEl.innerHTML = `
       <div class="scene-backdrop" style="background-image:url('${island.sceneImage}')"></div>
@@ -280,14 +313,14 @@ export class SceneController {
                 Story ★ ${mainEarned}/3
               </button>
               <button type="button" class="mode-pill ${mode === 'bonus' ? 'active' : ''}" data-scene-mode="bonus" id="btn-scene-mode-bonus">
-                Bonus Drill ★ ${bonusEarned}/1
+                Quick Drill ★ ${bonusEarned}/1
               </button>
             </div>
           </div>
 
           <div class="scene-topbar-right">
             <div class="scene-progress-wrap" aria-label="Progress">
-              <span class="scene-progress-label">${summary ? 'Done' : `${this.session.turnIndex + 1} / ${scenario.turns.length}`}</span>
+              <span class="scene-progress-label">${progressLabel}</span>
               <div class="scene-progress-track">
                 <div class="scene-progress-fill" style="width:${progressPct}%"></div>
               </div>
@@ -295,19 +328,31 @@ export class SceneController {
             <button type="button" class="scene-icon-btn ${state.showEnglish ? 'active' : ''}" data-scene-action="toggle-en" id="btn-scene-en">
               ${state.showEnglish ? 'EN On' : 'EN Off'}
             </button>
-            <button type="button" class="scene-icon-btn" data-scene-action="replay" title="Replay Japanese voice">🔊</button>
-            <button type="button" class="scene-icon-btn" data-scene-action="replay-slow" title="Play slowly">🐢</button>
+            ${
+              phase === 'chat'
+                ? `
+              <button type="button" class="scene-icon-btn" data-scene-action="replay" title="Replay Japanese voice">🔊</button>
+              <button type="button" class="scene-icon-btn" data-scene-action="replay-slow" title="Play slowly">🐢</button>
+            `
+                : ''
+            }
           </div>
         </header>
 
         <div class="scene-stage">
-          <div class="stage-character left ${this.session.turnPassed ? 'reacting' : ''}">
-            ${renderCharacterPortraitSvg(avatar, { expression: this.session.playerExpression, flip: false })}
+          <div class="stage-character left mood-${this.session.playerMood}">
+            <div class="portrait-medallion" style="--ring-accent:${avatar.outfit}">
+              <img src="${avatar.portrait}" alt="${escapeHtml(avatar.name)}" class="portrait-art" />
+              ${playerBadge ? `<span class="mood-bubble">${playerBadge}</span>` : ''}
+            </div>
             <span class="stage-nametag">${escapeHtml(avatar.name)}</span>
           </div>
 
-          <div class="stage-character right ${!this.session.turnPassed ? 'speaking' : 'reacting'}">
-            ${renderCharacterPortraitSvg(npc.appearance, { expression: this.session.npcExpression, flip: true })}
+          <div class="stage-character right ${phase === 'chat' && !this.session.turnPassed ? 'speaking' : ''} mood-${this.session.npcMood}">
+            <div class="portrait-medallion" style="--ring-accent:${npc.accent}">
+              <img src="${npc.portrait}" alt="${escapeHtml(npc.name)}" class="portrait-art" />
+              ${npcBadge ? `<span class="mood-bubble">${npcBadge}</span>` : ''}
+            </div>
             <span class="stage-nametag">${escapeHtml(npc.name)} • ${escapeHtml(npc.jpName)}</span>
           </div>
         </div>
@@ -319,6 +364,53 @@ export class SceneController {
     `;
 
     this._bindEvents();
+  }
+
+  _renderWarmupCard(state, scenario, npc) {
+    const itemsHtml = scenario.warmup
+      .map((item) => {
+        const phrase = PHRASE_BY_ID[item.phraseId];
+        if (!phrase) return '';
+        const glossHtml = item.words
+          .map(
+            (w) => `
+              <span class="gloss-chip">
+                <strong>${escapeHtml(w.romaji)}</strong>
+                <span>${escapeHtml(w.en)}</span>
+              </span>
+            `
+          )
+          .join('<span class="gloss-plus">+</span>');
+
+        return `
+          <button type="button" class="warmup-tile" data-warmup-speak="${phrase.id}">
+            <div class="warmup-top">
+              <div>
+                ${formatJapaneseHtml(phrase.jp, state.scriptMode)}
+                <div class="warmup-en">${escapeHtml(phrase.jp.en)}</div>
+              </div>
+              <span class="warmup-audio-icon" aria-hidden="true">🔊</span>
+            </div>
+            <div class="warmup-gloss-row">${glossHtml}</div>
+          </button>
+        `;
+      })
+      .join('');
+
+    return `
+      <div class="warmup-panel">
+        <div class="warmup-header">
+          <div>
+            <span class="scene-speaker-chip" style="color:${npc.accent}">Quick Warm-Up • Zero Japanese Needed</span>
+            <h3 class="warmup-title">Tap any phrase to hear it, then practice with ${escapeHtml(npc.name)}!</h3>
+          </div>
+          <button type="button" class="primary-btn" data-scene-action="start-chat" id="btn-warmup-start">
+            Start Chat →
+          </button>
+        </div>
+        <div class="warmup-grid">${itemsHtml}</div>
+      </div>
+    `;
   }
 
   _renderTurnCard(state, scenario, npc) {
@@ -380,7 +472,7 @@ export class SceneController {
           <span>Target: <em>${escapeHtml(turn.targetEn)}</em></span>
         </p>
         <div class="builder-tray" id="builder-tray">${trayHtml}</div>
-        <div class="builder-bank" id="builder-bank">${bankHtml}</div>
+        ${this.session.turnPassed ? '' : `<div class="builder-bank" id="builder-bank">${bankHtml}</div>`}
         ${
           this.session.turnPassed
             ? ''
@@ -391,7 +483,7 @@ export class SceneController {
               <button type="button" class="secondary-btn" data-scene-action="builder-clear">Clear</button>
             </div>
             <button type="button" class="primary-btn" data-scene-action="builder-check" ${this.session.selectedTileIds.length === 0 ? 'disabled' : ''}>
-              Check Sentence
+              Check Answer
             </button>
           </div>
         `
@@ -415,7 +507,7 @@ export class SceneController {
               ? `
             <div class="feedback-footer">
               <span class="archived-tag">
-                ${fb.archivedCount > 0 ? `📖 Saved ${fb.archivedCount} phrase${fb.archivedCount > 1 ? 's' : ''} to Sky Library` : '✓ Great reply'}
+                ${fb.archivedCount > 0 ? `📖 Saved to Sky Library Archive` : '✓ Great reply'}
               </span>
               <button type="button" class="primary-btn" data-scene-action="next-turn" id="btn-scene-next">
                 ${isLast ? 'Finish & Claim ★' : 'Next →'}
@@ -430,7 +522,7 @@ export class SceneController {
 
     return `
       <div class="scene-npc-line">
-        <div class="scene-speaker-chip" style="color:${npc.appearance.outfit}">${escapeHtml(npc.name)}</div>
+        <div class="scene-speaker-chip" style="color:${npc.accent}">${escapeHtml(npc.name)}</div>
         ${formatJapaneseHtml(turn.npcLine, state.scriptMode)}
         ${state.showEnglish ? `<div class="en-translation">${escapeHtml(turn.npcLine.en)}</div>` : ''}
       </div>
@@ -448,11 +540,9 @@ export class SceneController {
       .map(
         (isl) => `
           <div class="gate-unlock-banner">
-            <div>
-              <strong>✨ New Bridge Unlocked: ${escapeHtml(isl.name)}!</strong>
-              <div style="font-size:0.84rem;color:var(--ink-secondary);margin-top:2px;">
-                Return to the Sky Hub to watch the ★ ${isl.requiredStars} Star Gate open!
-              </div>
+            <strong>✨ New Bridge Unlocked: ${escapeHtml(isl.name)}!</strong>
+            <div style="font-size:0.84rem;color:var(--ink-secondary);margin-top:2px;">
+              Return to the Sky Hub to watch the ★ ${isl.requiredStars} Star Gate open!
             </div>
           </div>
         `
@@ -460,7 +550,7 @@ export class SceneController {
       .join('');
 
     const otherMode = mode === 'main' ? 'bonus' : 'main';
-    const otherLabel = mode === 'main' ? 'Try Bonus Drill (+1 ★)' : 'Play Main Story';
+    const otherLabel = mode === 'main' ? 'Try Quick Bonus Drill (+1 ★)' : 'Play Main Story';
 
     return `
       <div class="summary-card">
@@ -468,7 +558,7 @@ export class SceneController {
         <h2 class="summary-title">${escapeHtml(scenario.title)} Complete!</h2>
         <p class="summary-sub">
           Earned <strong>${summary.starsEarned} / ${maxStars} ★</strong>
-          ${this.session.collectedPhraseIds.size > 0 ? `• ${this.session.collectedPhraseIds.size} phrases archived in Sky Library!` : ''}
+          ${this.session.collectedPhraseIds.size > 0 ? `• ${this.session.collectedPhraseIds.size} phrases saved to Sky Library!` : ''}
         </p>
         ${gateBanners}
         <div class="summary-actions">
@@ -482,10 +572,22 @@ export class SceneController {
   }
 
   _bindEvents() {
+    const state = this.getState();
+
+    this.rootEl.querySelectorAll('[data-warmup-speak]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const phrase = PHRASE_BY_ID[el.dataset.warmupSpeak];
+        if (phrase) {
+          this.audio.speakJapanese(phrase.jp, { enabled: true, rateMode: state.speechRate });
+        }
+      });
+    });
+
     this.rootEl.querySelectorAll('[data-scene-action]').forEach((el) => {
       el.addEventListener('click', () => {
         const action = el.dataset.sceneAction;
         if (action === 'exit') this.close();
+        else if (action === 'start-chat') this._startChatFromWarmup();
         else if (action === 'replay') this._speakCurrentLine('normal');
         else if (action === 'replay-slow') this._speakCurrentLine('slow');
         else if (action === 'toggle-en') {

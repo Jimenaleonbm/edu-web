@@ -3,11 +3,29 @@ import marketSceneImg from '../assets/scenes/market.jpg?inline';
 import stationSceneImg from '../assets/scenes/station.jpg?inline';
 import librarySceneImg from '../assets/scenes/library.jpg?inline';
 
+import hanaPortrait from '../assets/portraits/hana.jpg?inline';
+import aoiPortrait from '../assets/portraits/aoi.jpg?inline';
+import taroPortrait from '../assets/portraits/taro.jpg?inline';
+import satoPortrait from '../assets/portraits/sato.jpg?inline';
+import soraPortrait from '../assets/portraits/sora.jpg?inline';
+import sakuraPortrait from '../assets/portraits/sakura.jpg?inline';
+import renPortrait from '../assets/portraits/ren.jpg?inline';
+
 export const SCENE_IMAGES = {
   cafe: cafeSceneImg,
   market: marketSceneImg,
   station: stationSceneImg,
   library: librarySceneImg,
+};
+
+export const PORTRAITS = {
+  hana: hanaPortrait,
+  aoi: aoiPortrait,
+  taro: taroPortrait,
+  sato: satoPortrait,
+  sora: soraPortrait,
+  sakura: sakuraPortrait,
+  ren: renPortrait,
 };
 
 export const ISLANDS = [
@@ -45,14 +63,14 @@ export const ISLANDS = [
     sceneImage: librarySceneImg,
     accent: '#2c5e8a',
     icon: '📚',
-    description: 'Always open. Study grammar guides, practice Kana sounds, and review archived phrases.',
+    description: 'Always open. Study starter guides, hear Kana sounds, and review archived words.',
   },
   {
     id: 'cafe',
     name: 'Matcha Café',
     jpName: 'まっちゃ カフェ',
     kanjiName: '抹茶カフェ',
-    subtitle: 'Ordering Food',
+    subtitle: 'First Words & Café',
     requiredStars: 0,
     type: 'scenario',
     center: { x: -24, z: 0 },
@@ -65,14 +83,14 @@ export const ISLANDS = [
     bonusScenarioId: 'cafe_side',
     accent: '#2f7d57',
     icon: '🍵',
-    description: 'Step inside the sky-kissaten to order matcha lattes and taiyaki.',
+    description: 'Say hello, order matcha, and say thank you in simple beginner Japanese.',
   },
   {
     id: 'market',
     name: 'Local Market',
     jpName: 'しょうてんがい',
     kanjiName: '商店街',
-    subtitle: 'Shopping & Counters',
+    subtitle: 'Prices & Shopping',
     requiredStars: 2,
     type: 'scenario',
     center: { x: 24, z: 0 },
@@ -85,7 +103,7 @@ export const ISLANDS = [
     bonusScenarioId: 'market_side',
     accent: '#c84630',
     icon: '🏮',
-    description: 'Visit the lantern-lit market stalls to ask prices and buy souvenirs.',
+    description: 'Ask "How much?" and pick out souvenirs with Shopkeeper Taro.',
   },
   {
     id: 'station',
@@ -105,7 +123,7 @@ export const ISLANDS = [
     bonusScenarioId: 'station_side',
     accent: '#3b6ea5',
     icon: '🚆',
-    description: 'Buy a Sky Train ticket and find your platform above the clouds.',
+    description: 'Ask for a ticket and learn simple directions (right, left, straight).',
   },
 ];
 
@@ -154,9 +172,6 @@ export const BRIDGES = [
   },
 ];
 
-/**
- * Only ONE uncluttered guide NPC lives in the 3D Central Plaza!
- */
 export const HUB_NPCS = [
   {
     id: 'plaza_guide',
@@ -165,21 +180,20 @@ export const HUB_NPCS = [
     name: 'Hana',
     jpName: 'ハナ',
     title: 'Sky Guide',
-    position: { x: 0, z: -1.8 },
+    portrait: hanaPortrait,
+    position: { x: 0, z: -2.0 },
     facing: 0,
     appearance: {
-      hair: '#3a241b',
-      outfit: '#e05a47',
-      accent: '#f7d16c',
+      hair: '#5a3825',
+      outfit: '#dc5b4a',
+      accent: '#f5cc64',
       skin: '#fde0c5',
       hat: 'ribbon',
+      backpack: '#8c5a3c',
     },
   },
 ];
 
-/**
- * Scenario roster across the 3 practice islands (Main 3★ + Bonus 1★ = 12★ total).
- */
 export const SCENARIO_ENTRIES = [
   {
     id: 'cafe_main',
@@ -189,29 +203,19 @@ export const SCENARIO_ENTRIES = [
     name: 'Barista Aoi',
     jpName: 'アオイ',
     title: 'Matcha Barista',
-    appearance: {
-      hair: '#2a363b',
-      outfit: '#2f7d57',
-      accent: '#f7f1e1',
-      skin: '#fde0c5',
-      hat: 'apron',
-    },
+    portrait: aoiPortrait,
+    accent: '#2f7d57',
   },
   {
     id: 'cafe_side',
     islandId: 'cafe',
     role: 'side',
     maxStars: 1,
-    name: 'Chef Mochi',
-    jpName: 'モチ',
-    title: 'Pastry Chef',
-    appearance: {
-      hair: '#5c3c24',
-      outfit: '#e07a47',
-      accent: '#fff5e4',
-      skin: '#f6d5b8',
-      hat: 'chef',
-    },
+    name: 'Barista Aoi',
+    jpName: 'アオイ',
+    title: 'Quick Café Drill',
+    portrait: aoiPortrait,
+    accent: '#2f7d57',
   },
   {
     id: 'market_main',
@@ -221,29 +225,19 @@ export const SCENARIO_ENTRIES = [
     name: 'Shopkeeper Taro',
     jpName: 'タロウ',
     title: 'Souvenir Stall',
-    appearance: {
-      hair: '#1f232b',
-      outfit: '#c84630',
-      accent: '#f3c653',
-      skin: '#f3cfa8',
-      hat: 'headband',
-    },
+    portrait: taroPortrait,
+    accent: '#c84630',
   },
   {
     id: 'market_side',
     islandId: 'market',
     role: 'side',
     maxStars: 1,
-    name: 'Florist Yuki',
-    jpName: 'ユキ',
-    title: 'Fruit & Flower Stall',
-    appearance: {
-      hair: '#4c2c27',
-      outfit: '#d98a2b',
-      accent: '#fff5dc',
-      skin: '#fde0c5',
-      hat: 'ribbon',
-    },
+    name: 'Shopkeeper Taro',
+    jpName: 'タロウ',
+    title: 'Counting Drill',
+    portrait: taroPortrait,
+    accent: '#c84630',
   },
   {
     id: 'station_main',
@@ -253,29 +247,19 @@ export const SCENARIO_ENTRIES = [
     name: 'Attendant Sato',
     jpName: 'サトウ',
     title: 'Station Master',
-    appearance: {
-      hair: '#1f242d',
-      outfit: '#24476e',
-      accent: '#e8b948',
-      skin: '#f6d5b8',
-      hat: 'cap',
-    },
+    portrait: satoPortrait,
+    accent: '#24476e',
   },
   {
     id: 'station_side',
     islandId: 'station',
     role: 'side',
     maxStars: 1,
-    name: 'Traveler Mei',
-    jpName: 'メイ',
-    title: 'Sky Rail Commuter',
-    appearance: {
-      hair: '#3e2723',
-      outfit: '#458b74',
-      accent: '#f5cb5c',
-      skin: '#fde0c5',
-      hat: 'beret',
-    },
+    name: 'Attendant Sato',
+    jpName: 'サトウ',
+    title: 'Directions Drill',
+    portrait: satoPortrait,
+    accent: '#24476e',
   },
 ];
 
@@ -289,44 +273,39 @@ export const AVATAR_PRESETS = [
     name: 'Sora',
     jpName: 'ソラ',
     tagline: 'Sky Explorer',
-    hair: '#242936',
-    outfit: '#2d74b8',
-    accent: '#f5d276',
+    portrait: soraPortrait,
+    hair: '#222a38',
+    outfit: '#347ab7',
+    accent: '#f2c75c',
     skin: '#fde0c5',
-    hat: 'headband',
+    hat: 'scarf',
+    backpack: '#8a593b',
   },
   {
     id: 'sakura',
     name: 'Sakura',
     jpName: 'サクラ',
     tagline: 'Spring Traveler',
-    hair: '#4d2c24',
-    outfit: '#df5f6c',
-    accent: '#fce4b8',
+    portrait: sakuraPortrait,
+    hair: '#5c3828',
+    outfit: '#df6b6c',
+    accent: '#f9ecd2',
     skin: '#fde0c5',
     hat: 'ribbon',
+    backpack: '#946243',
   },
   {
     id: 'matcha',
     name: 'Ren',
     jpName: 'レン',
     tagline: 'Tea Scholar',
-    hair: '#1e242b',
-    outfit: '#2f7d57',
-    accent: '#e8aa42',
-    skin: '#f5d4b6',
+    portrait: renPortrait,
+    hair: '#22262e',
+    outfit: '#3d7d57',
+    accent: '#dfb04c',
+    skin: '#f6d6b8',
     hat: 'beret',
-  },
-  {
-    id: 'kitsune',
-    name: 'Kaito',
-    jpName: 'カイト',
-    tagline: 'Festival Guide',
-    hair: '#c98e46',
-    outfit: '#c94532',
-    accent: '#3b9a9c',
-    skin: '#fde0c5',
-    hat: 'cap',
+    backpack: '#7a5236',
   },
 ];
 

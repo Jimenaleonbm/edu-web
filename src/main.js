@@ -26,7 +26,6 @@ import { audioEngine } from './engine/audioEngine.js';
 import { SkyWorld } from './world/SkyWorld.js';
 import { SceneController } from './ui/SceneController.js';
 import { LibraryController } from './ui/LibraryController.js';
-import { renderCharacterPortraitSvg } from './ui/portraitRenderer.js';
 
 let state = loadState();
 let currentIslandId = 'plaza';
@@ -35,7 +34,6 @@ let guideOpen = false;
 let pendingCelebrateIslands = [];
 let transitioning = false;
 
-// DOM refs
 const worldCanvasEl = document.getElementById('world-canvas');
 const hudEl = document.getElementById('hud');
 const sceneFadeEl = document.getElementById('scene-fade');
@@ -67,6 +65,7 @@ const menuPopoverEl = document.getElementById('menu-popover');
 const menuScriptToggleEl = document.getElementById('menu-script-toggle');
 const btnSpeechSpeed = document.getElementById('btn-speech-speed');
 const btnAudioMute = document.getElementById('btn-audio-mute');
+const btnEcoMode = document.getElementById('btn-eco-mode');
 const menuAvatarPickerEl = document.getElementById('menu-avatar-picker');
 const btnResetProgress = document.getElementById('btn-reset-progress');
 
@@ -100,12 +99,9 @@ function withFadeTransition(callback) {
       sceneFadeEl.classList.remove('active');
       transitioning = false;
     }, 80);
-  }, 240);
+  }, 220);
 }
 
-// =========================================================================
-// CONTROLLERS
-// =========================================================================
 let world;
 
 const islandScene = new SceneController(islandSceneEl, {
@@ -136,6 +132,8 @@ const islandScene = new SceneController(islandSceneEl, {
       pendingCelebrateIslands = [];
       const objective = getNextObjective(state);
       world.syncProgress(state, objective, celebrate);
+      // Resume 3D rendering only now that we're back in the hub!
+      world.setPaused(false);
       world.setInputEnabled(true);
       renderHud();
       updateInteractPrompt();
@@ -169,11 +167,13 @@ const library = new LibraryController(libraryModalEl, libraryContentEl, {
       withFadeTransition(() => {
         hudEl.classList.remove('hidden');
         world.returnFromIsland('library');
+        world.setPaused(false);
         world.setInputEnabled(true);
         renderHud();
         updateInteractPrompt();
       });
     } else {
+      world.setPaused(false);
       if (state.started && !islandScene.isOpen() && !guideOpen) {
         world.setInputEnabled(true);
       }
@@ -182,9 +182,7 @@ const library = new LibraryController(libraryModalEl, libraryContentEl, {
   },
 });
 
-// =========================================================================
-// 3D WORLD BOOTSTRAP
-// =========================================================================
+// 3D Hub Bootstrap
 world = new SkyWorld(worldCanvasEl, {
   onIslandChange: (islandId) => {
     currentIslandId = islandId;
@@ -194,12 +192,8 @@ world = new SkyWorld(worldCanvasEl, {
     nearbyNpcId = npcId;
     updateInteractPrompt();
   },
-  onNpcInteract: () => {
-    openGuideHana();
-  },
-  onEnterIslandScene: (islandId) => {
-    enterIslandScene(islandId);
-  },
+  onNpcInteract: () => openGuideHana(),
+  onEnterIslandScene: (islandId) => enterIslandScene(islandId),
   onGateBlocked: (islandId) => {
     const island = ISLAND_BY_ID[islandId];
     if (!island) return;
@@ -209,11 +203,10 @@ world = new SkyWorld(worldCanvasEl, {
       `🔒 ${island.name} needs ★ ${island.requiredStars} (${need} more ${need === 1 ? 'Star' : 'Stars'})`
     );
   },
-  onPlayerStep: () => {
-    audioEngine.playStep(state.sfxEnabled);
-  },
+  onPlayerStep: () => audioEngine.playStep(state.sfxEnabled),
 });
 
+world.setEcoMode(state.ecoMode);
 world.setAvatar(state.avatarId);
 world.syncProgress(state, getNextObjective(state));
 
@@ -228,6 +221,8 @@ function enterIslandScene(islandId) {
 
   withFadeTransition(() => {
     hudEl.classList.add('hidden');
+    // Pause 3D WebGL loop completely (0% GPU usage while inside scenes/Library!)
+    world.setPaused(true);
     if (island.type === 'library') {
       const startTab = (state.archivedPhraseIds || []).length > 0 ? 'archive' : 'study';
       library.open(startTab, { fromPortal: true });
@@ -237,9 +232,6 @@ function enterIslandScene(islandId) {
   });
 }
 
-// =========================================================================
-// GUIDE HANA QUICK INSTRUCTION CARD
-// =========================================================================
 function openGuideHana() {
   if (islandScene.isOpen() || library.isOpen()) return;
   closePopovers();
@@ -255,7 +247,7 @@ function openGuideHana() {
   guideCardEl.innerHTML = `
     <div class="guide-card-row">
       <div class="guide-portrait-wrap">
-        ${renderCharacterPortraitSvg(hana.appearance, { expression: 'happy' })}
+        <img src="${hana.portrait}" alt="Hana" class="portrait-art" />
       </div>
       <div style="flex:1;min-width:0;">
         <div class="scene-speaker-chip" style="color:${hana.appearance.outfit}">Hana • Sky Guide</div>
@@ -272,10 +264,7 @@ function openGuideHana() {
 
   audioEngine.speakJapanese(tip.jp, { enabled: state.audioEnabled, rateMode: state.speechRate });
 
-  document.getElementById('btn-guide-close')?.addEventListener('click', () => {
-    closeGuideHana();
-  });
-
+  document.getElementById('btn-guide-close')?.addEventListener('click', () => closeGuideHana());
   document.getElementById('btn-guide-go')?.addEventListener('click', () => {
     closeGuideHana();
     world.walkToIslandPortal(tip.ctaIslandId);
@@ -295,9 +284,6 @@ function closeGuideHana() {
   }
 }
 
-// =========================================================================
-// RENDERERS (START SCREEN, MINIMAL HUD, FAST TRAVEL & MENU POPOVERS)
-// =========================================================================
 function renderWelcome() {
   const earned = getTotalStars(state);
   btnStartAdventure.textContent =
@@ -308,7 +294,6 @@ function renderHud() {
   const island = ISLAND_BY_ID[currentIslandId] || ISLAND_BY_ID.plaza;
   hudIslandIcon.textContent = island.icon;
   hudIslandName.textContent = island.name;
-
   hudStarCount.textContent = String(getTotalStars(state));
 
   const archivedCount = (state.archivedPhraseIds || []).length;
@@ -318,12 +303,13 @@ function renderHud() {
   const objective = getNextObjective(state);
   nextObjectiveLabel.textContent = `Next: ${objective.label}`;
 
-  // Sync Menu popover controls
   menuScriptToggleEl.querySelectorAll('[data-script]').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.script === state.scriptMode);
   });
   btnSpeechSpeed.textContent = state.speechRate === 'slow' ? '🐢 Voice: Slow' : '🔊 Voice: 1x';
   btnAudioMute.textContent = state.audioEnabled ? 'Audio: On' : 'Audio: Muted';
+  btnEcoMode.textContent = state.ecoMode ? '🍃 Eco Mode: On (Coolest)' : '🍃 Eco Mode: Off';
+  btnEcoMode.classList.toggle('eco-active', Boolean(state.ecoMode));
 
   renderFastTravelPopover();
   renderMenuAvatarPicker();
@@ -375,9 +361,7 @@ function renderMenuAvatarPicker() {
   menuAvatarPickerEl.innerHTML = AVATAR_PRESETS.map(
     (preset) => `
       <button type="button" class="avatar-card ${state.avatarId === preset.id ? 'active' : ''}" data-avatar-id="${preset.id}">
-        <div class="avatar-swatch" style="background:${preset.outfit};border-color:${preset.accent}">
-          ${preset.jpName.charAt(0)}
-        </div>
+        <img src="${preset.portrait}" alt="${escapeHtml(preset.name)}" class="avatar-thumb" />
         <strong>${preset.name}</strong>
       </button>
     `
@@ -409,15 +393,11 @@ function startExperience() {
   hudEl.classList.remove('hidden');
   world.setPreviewMode(false);
   world.setInputEnabled(true);
-  const objective = getNextObjective(state);
-  world.syncProgress(state, objective);
+  world.syncProgress(state, getNextObjective(state));
   renderHud();
   updateInteractPrompt();
 }
 
-// =========================================================================
-// EVENT WIRING
-// =========================================================================
 btnStartAdventure.addEventListener('click', () => {
   audioEngine.playOpenDialogue(state.sfxEnabled);
   startExperience();
@@ -448,18 +428,14 @@ btnMenu.addEventListener('click', (e) => {
 });
 
 document.addEventListener('click', (e) => {
-  if (!e.target.closest('.popover-anchor')) {
-    closePopovers();
-  }
+  if (!e.target.closest('.popover-anchor')) closePopovers();
 });
 
 btnNextObjective.addEventListener('click', () => {
   closePopovers();
   closeGuideHana();
   const obj = getNextObjective(state);
-  if (obj?.targetIslandId) {
-    world.walkToIslandPortal(obj.targetIslandId);
-  }
+  if (obj?.targetIslandId) world.walkToIslandPortal(obj.targetIslandId);
 });
 
 btnOpenArchive.addEventListener('click', () => {
@@ -467,6 +443,7 @@ btnOpenArchive.addEventListener('click', () => {
   closeGuideHana();
   if (islandScene.isOpen()) return;
   world.setInputEnabled(false);
+  world.setPaused(true);
   library.open((state.archivedPhraseIds || []).length > 0 ? 'archive' : 'study', { fromPortal: false });
 });
 
@@ -480,8 +457,7 @@ menuScriptToggleEl.querySelectorAll('[data-script]').forEach((btn) => {
 });
 
 btnSpeechSpeed.addEventListener('click', () => {
-  const nextRate = state.speechRate === 'normal' ? 'slow' : 'normal';
-  persist({ ...state, speechRate: nextRate });
+  persist({ ...state, speechRate: state.speechRate === 'normal' ? 'slow' : 'normal' });
   renderHud();
 });
 
@@ -492,9 +468,18 @@ btnAudioMute.addEventListener('click', () => {
   renderHud();
 });
 
+btnEcoMode.addEventListener('click', () => {
+  const nextEco = !state.ecoMode;
+  persist({ ...state, ecoMode: nextEco });
+  world.setEcoMode(nextEco);
+  renderHud();
+  showToast(nextEco ? '🍃 Eco Mode On — cooler, quieter 30fps rendering' : 'Eco Mode Off — balanced cel-shaded 3D');
+});
+
 btnResetProgress.addEventListener('click', () => {
   state = resetState();
   closePopovers();
+  world.setEcoMode(state.ecoMode);
   world.setAvatar(state.avatarId);
   world.syncProgress(state, getNextObjective(state));
   world.warpToIsland('plaza');

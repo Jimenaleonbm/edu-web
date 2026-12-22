@@ -18,6 +18,7 @@ export function createInitialState() {
     audioEnabled: true,
     speechRate: 'normal', // 'normal' | 'slow'
     sfxEnabled: true,
+    ecoMode: false,
     scenarioResults: {}, // { [scenarioId]: { stars, bestMistakes, bestHints, completedAt } }
     announcedUnlockedIslands: ['plaza', 'library', 'cafe'],
     archivedPhraseIds: [],

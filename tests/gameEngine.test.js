@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  AVATAR_PRESETS,
   HUB_NPCS,
   ISLANDS,
+  PORTRAITS,
   SCENARIO_ENTRIES,
   TOTAL_COLLECTABLE_STARS,
 } from '../src/data/worldConfig.js';
@@ -50,24 +52,32 @@ function createMemoryStorage() {
   };
 }
 
-describe('World configuration & brisk curriculum integrity', () => {
-  it('defines 5 islands, 1 single Plaza guide NPC, always-open Sky Library, and 12 collectable stars', () => {
+describe('World configuration, Ghibli portraits & Day-1 curriculum integrity', () => {
+  it('defines 5 islands, 1 Plaza guide, 3 hand-painted travelers, 7 portraits, and 12 collectable stars', () => {
     expect(ISLANDS.map((i) => i.id)).toEqual(['plaza', 'library', 'cafe', 'market', 'station']);
     expect(HUB_NPCS).toHaveLength(1);
-    expect(HUB_NPCS[0].id).toBe('plaza_guide');
+    expect(HUB_NPCS[0].portrait).toBeTruthy();
+    expect(AVATAR_PRESETS).toHaveLength(3);
+    expect(AVATAR_PRESETS.every((a) => Boolean(a.portrait))).toBe(true);
+    expect(Object.keys(PORTRAITS)).toHaveLength(7);
     expect(TOTAL_COLLECTABLE_STARS).toBe(12);
-
-    const library = ISLANDS.find((i) => i.id === 'library');
-    expect(library.requiredStars).toBe(0);
-    expect(library.type).toBe('library');
   });
 
-  it('validates all brisk 4-turn main scenarios, 3-prompt bonus drills, and phrase references', () => {
+  it('validates Warm-Up cards, 4-turn Day-1 main scenarios, 3-prompt drills, and phrase links', () => {
     const entryIds = new Set(SCENARIO_ENTRIES.map((s) => s.id));
     for (const [scenarioId, scenario] of Object.entries(SCENARIOS)) {
       expect(entryIds.has(scenarioId)).toBe(true);
       const isMain = scenarioId.endsWith('_main');
       expect(scenario.turns.length).toBe(isMain ? 4 : 3);
+
+      if (isMain) {
+        expect(Array.isArray(scenario.warmup)).toBe(true);
+        expect(scenario.warmup.length).toBeGreaterThanOrEqual(3);
+        for (const w of scenario.warmup) {
+          expect(PHRASE_BY_ID[w.phraseId]).toBeDefined();
+          expect(w.words.length).toBeGreaterThanOrEqual(1);
+        }
+      }
 
       for (const turn of scenario.turns) {
         for (const pid of turn.phraseIds || []) {
@@ -98,7 +108,7 @@ describe('World configuration & brisk curriculum integrity', () => {
 });
 
 describe('12-Star Mario 64 Star Gate progression & Next Objective guide', () => {
-  it('starts pointing to Matcha Café, unlocks Market at ★2 and Station at ★4', () => {
+  it('unlocks Market at ★2 and Station at ★4 and updates Next Objective smoothly', () => {
     let state = createInitialState();
     expect(isIslandUnlocked('plaza', state)).toBe(true);
     expect(isIslandUnlocked('library', state)).toBe(true);
@@ -107,12 +117,11 @@ describe('12-Star Mario 64 Star Gate progression & Next Objective guide', () => 
     expect(isIslandUnlocked('station', state)).toBe(false);
     expect(getNextObjective(state).targetIslandId).toBe('cafe');
 
-    // Complete Matcha Café main with 0 mistakes -> 3★ -> unlocks Market (requires 2)
     const r1 = recordScenarioCompletion(state, {
       scenarioId: 'cafe_main',
       mistakes: 0,
       hintsUsed: 0,
-      phraseIds: ['p_hitori_desu', 'p_matcha_kudasai'],
+      phraseIds: ['p_konnichiwa', 'p_matcha_kudasai'],
     });
     state = r1.state;
     expect(r1.starsEarned).toBe(3);
@@ -120,17 +129,15 @@ describe('12-Star Mario 64 Star Gate progression & Next Objective guide', () => 
     expect(r1.newlyUnlockedIslands.map((i) => i.id)).toEqual(['market']);
     expect(getNextObjective(state).targetIslandId).toBe('market');
 
-    // Complete Matcha Café bonus (+1★ = 4 total) -> unlocks Sky Station (requires 4)
     const r2 = recordScenarioCompletion(state, {
       scenarioId: 'cafe_side',
       mistakes: 0,
       hintsUsed: 0,
-      phraseIds: ['p_okaikei'],
+      phraseIds: ['p_mizu_kudasai'],
     });
     state = r2.state;
     expect(getTotalStars(state)).toBe(4);
     expect(r2.newlyUnlockedIslands.map((i) => i.id)).toEqual(['station']);
-    expect(isIslandUnlocked('station', state)).toBe(true);
     expect(getIslandStars('cafe', state)).toEqual({ earned: 4, total: 4 });
   });
 
@@ -142,46 +149,44 @@ describe('12-Star Mario 64 Star Gate progression & Next Objective guide', () => 
   });
 });
 
-describe('Sentence builder & Japanese multi-script formatter', () => {
-  it('checks sentence order and formats Romaji+Kana, Furigana ruby, and Pure Japanese', () => {
-    expect(checkSentenceOrder(['a', 'b', 'c'], ['a', 'b', 'c']).isCorrect).toBe(true);
-    expect(checkSentenceOrder(['a', 'c', 'b'], ['a', 'b', 'c'])).toEqual({
+describe('Romaji-first beginner formatter & sentence builder', () => {
+  it('renders Romaji-first by default and supports Furigana and Pure Japanese modes', () => {
+    expect(checkSentenceOrder(['t_matcha', 't_kudasai'], ['t_matcha', 't_kudasai']).isCorrect).toBe(true);
+    expect(checkSentenceOrder(['t_kudasai', 't_matcha'], ['t_matcha', 't_kudasai'])).toEqual({
       isCorrect: false,
-      firstMismatchIndex: 1,
+      firstMismatchIndex: 0,
     });
 
     const sample = PHRASE_BY_ID.p_matcha_kudasai.jp;
-    expect(formatJapaneseHtml(sample, SCRIPT_MODES.ROMAJI_KANA)).toContain('Matcha rate o hitotsu kudasai.');
+    const romajiFirst = formatJapaneseHtml(sample, SCRIPT_MODES.ROMAJI_KANA);
+    expect(romajiFirst).toContain('jp-romaji-hero');
+    expect(romajiFirst.indexOf('Matcha, kudasai.')).toBeLessThan(romajiFirst.indexOf('まっちゃ、ください。'));
+
     expect(formatJapaneseHtml(sample, SCRIPT_MODES.FURIGANA)).toContain('<ruby>抹茶<rt>まっちゃ</rt></ruby>');
-    expect(formatJapaneseHtml(sample, SCRIPT_MODES.PURE)).toContain('抹茶ラテを一つください。');
-    expect(getSpeechText(sample)).toBe('抹茶ラテを一つください。');
-    expect(
-      formatTileHtml(
-        { kana: 'ひとつ', romaji: 'hitotsu', kanji: '一つ', furigana: [{ text: '一つ', rt: 'ひとつ' }] },
-        SCRIPT_MODES.FURIGANA
-      )
-    ).toContain('<ruby>一つ<rt>ひとつ</rt></ruby>');
+    expect(formatJapaneseHtml(sample, SCRIPT_MODES.PURE)).toContain('抹茶、ください。');
+    expect(getSpeechText(sample)).toBe('抹茶、ください。');
+
+    const tileRomaji = formatTileHtml(
+      { kana: 'まっちゃ', romaji: 'Matcha', kanji: '抹茶', furigana: [{ text: '抹茶', rt: 'まっちゃ' }] },
+      SCRIPT_MODES.ROMAJI_KANA
+    );
+    expect(tileRomaji).toContain('tile-romaji');
+    expect(tileRomaji).toContain('Matcha');
   });
 });
 
-describe('Walkable bounds, Star Gate barriers & Mario 64 entrance portals', () => {
+describe('Walkable bounds, Star Gates & Mario 64 portals', () => {
   it('blocks locked Star Gates and detects portal entry on unlocked satellite islands', () => {
     const initialUnlocked = new Set(['plaza', 'library', 'cafe']);
-
-    // Stepping onto Matcha Café or Sky Library entrance portal triggers scene entry
     expect(detectEnteredPortal(-18.8, 0, initialUnlocked)).toBe('cafe');
     expect(detectEnteredPortal(0, -18.8, initialUnlocked)).toBe('library');
-
-    // Bridge exit spot safely sits outside portal trigger radius
     expect(detectEnteredPortal(-13.6, 0, initialUnlocked)).toBeNull();
-
-    // Locked Local Market portal cannot trigger and its bridge Star Gate blocks walking
     expect(detectEnteredPortal(18.8, 0, initialUnlocked)).toBeNull();
+
     const blocked = resolveMovement(9.6, 0, 11.2, 0, initialUnlocked);
     expect(blocked.moved).toBe(false);
     expect(blocked.blockedByIslandId).toBe('market');
 
-    // Once unlocked, East bridge and Market portal work cleanly
     const afterUnlock = new Set(['plaza', 'library', 'cafe', 'market']);
     expect(evaluateWalkable(12, 0, afterUnlock).walkable).toBe(true);
     expect(detectEnteredPortal(18.8, 0, afterUnlock)).toBe('market');
@@ -189,23 +194,25 @@ describe('Walkable bounds, Star Gate barriers & Mario 64 entrance portals', () =
   });
 });
 
-describe('Learning Archive & localStorage persistence', () => {
-  it('persists archived phrases, mastered toggles, study notes, and studied guides', () => {
+describe('Eco Mode, Archive & localStorage persistence', () => {
+  it('persists ecoMode, archived phrases, mastered flags, and notes', () => {
     const mem = createMemoryStorage();
-    let state = createInitialState();
-    state = archivePhrases(state, ['p_hitori_desu', 'p_matcha_kudasai']);
-    state = toggleMasteredPhrase(state, 'p_hitori_desu');
-    state = setArchiveNote(state, 'p_matcha_kudasai', 'Hitotsu = one!');
-    state = markLessonStudied(state, 'lesson_desu_masu');
+    let state = { ...createInitialState(), ecoMode: true };
+    state = archivePhrases(state, ['p_konnichiwa', 'p_matcha_kudasai']);
+    state = toggleMasteredPhrase(state, 'p_konnichiwa');
+    state = setArchiveNote(state, 'p_matcha_kudasai', 'Say item then kudasai!');
+    state = markLessonStudied(state, 'lesson_kudasai');
 
     saveState(state, mem);
     const loaded = loadState(mem);
-    expect(loaded.archivedPhraseIds).toEqual(['p_hitori_desu', 'p_matcha_kudasai']);
-    expect(loaded.masteredPhraseIds).toEqual(['p_hitori_desu']);
-    expect(loaded.archiveNotes.p_matcha_kudasai).toBe('Hitotsu = one!');
-    expect(loaded.studiedLessonIds).toEqual(['lesson_desu_masu']);
+    expect(loaded.ecoMode).toBe(true);
+    expect(loaded.archivedPhraseIds).toEqual(['p_konnichiwa', 'p_matcha_kudasai']);
+    expect(loaded.masteredPhraseIds).toEqual(['p_konnichiwa']);
+    expect(loaded.archiveNotes.p_matcha_kudasai).toBe('Say item then kudasai!');
+    expect(loaded.studiedLessonIds).toEqual(['lesson_kudasai']);
 
     const wiped = resetState(mem);
+    expect(wiped.ecoMode).toBe(false);
     expect(wiped.archivedPhraseIds).toEqual([]);
   });
 });

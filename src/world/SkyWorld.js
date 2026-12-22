@@ -9,6 +9,16 @@ import {
 import { getIslandStars, getTotalStars } from '../engine/gameState.js';
 import { buildChibiCharacter, buildNpcLabelSprite } from './characterBuilder.js';
 import {
+  createBakedShadow,
+  createToonMaterial,
+  getFlagstoneTexture,
+  getPainterlyGrassTexture,
+  getRoofTileTexture,
+  getShojiTexture,
+  getWaterfallTexture,
+  getWoodPlankTexture,
+} from './toonMaterials.js';
+import {
   detectCurrentIsland,
   detectEnteredPortal,
   evaluateWalkable,
@@ -66,13 +76,12 @@ function createPortalSignTexture(island, subtitleText, isTarget = false) {
 
   ctx.beginPath();
   ctx.roundRect(12, 14, 456, 120, 28);
-  ctx.fillStyle = isTarget ? 'rgba(254, 245, 223, 0.96)' : 'rgba(251, 248, 241, 0.94)';
+  ctx.fillStyle = isTarget ? 'rgba(254, 245, 223, 0.97)' : 'rgba(251, 248, 241, 0.95)';
   ctx.fill();
   ctx.lineWidth = isTarget ? 7 : 4;
   ctx.strokeStyle = isTarget ? '#e5a01d' : 'rgba(30, 36, 48, 0.16)';
   ctx.stroke();
 
-  // Accent bar on left
   ctx.beginPath();
   ctx.roundRect(28, 34, 14, 80, 7);
   ctx.fillStyle = island.accent;
@@ -131,8 +140,15 @@ export class SkyWorld {
     this.isPreviewMode = true;
     this.isTalkFocus = false;
 
+    // Power-saving & thermal controls
+    this.ecoMode = false;
+    this.isPaused = false;
+    this.isTabHidden = typeof document !== 'undefined' && document.hidden;
+    this.lastRenderTime = 0;
+    this.elapsedTime = 0;
+
     this.keys = new Set();
-    this.waypoints = []; // [{ x, z, interactNpcId? }]
+    this.waypoints = [];
     this.playerPos = new THREE.Vector3(0, 0, 2.2);
     this.playerFacing = Math.PI;
     this.walkCycle = 0;
@@ -141,21 +157,19 @@ export class SkyWorld {
     this.lastBlockedToastTime = 0;
     this.portalCooldownUntil = 0;
 
-    // Cozy 3/4 camera parameters (closer, warmer Animal Crossing / Link's Awakening angle)
     this.cameraYaw = 0;
     this.targetCameraYaw = 0;
     this.cameraZoom = 1.0;
-    this.currentLookAt = new THREE.Vector3(0, 1.0, 2.0);
+    this.currentLookAt = new THREE.Vector3(0, 1.15, 2.2);
     this.pointerDownPos = null;
     this.isDraggingCamera = false;
 
-    this.objectiveTarget = null; // { targetIslandId, targetPos }
+    this.objectiveTarget = null;
 
     this.npcEntries = new Map();
     this.starGates = new Map();
     this.portals = new Map();
     this.clouds = [];
-    this.steamPuffs = [];
     this.sakuraPetals = [];
     this.burstParticles = [];
     this.walkableMeshes = [];
@@ -165,7 +179,6 @@ export class SkyWorld {
 
     this.raycaster = new THREE.Raycaster();
     this.pointer = new THREE.Vector2();
-    this.clock = new THREE.Clock();
 
     this._initScene();
     this._buildSkyAndClouds();
@@ -178,12 +191,12 @@ export class SkyWorld {
     this._bindEvents();
 
     this._animate = this._animate.bind(this);
-    this._rafId = requestAnimationFrame(this._animate);
+    this._startLoop();
   }
 
   _initScene() {
     this.scene = new THREE.Scene();
-    this.scene.fog = new THREE.Fog('#c8e8f8', 56, 145);
+    this.scene.fog = new THREE.Fog('#c8e8f8', 58, 145);
 
     const width = this.container.clientWidth || window.innerWidth;
     const height = this.container.clientHeight || window.innerHeight;
@@ -192,35 +205,69 @@ export class SkyWorld {
     this.camera.position.set(0, 11.5, 19.5);
     this.camera.lookAt(0, 1.0, 0);
 
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    // Whisper-cool WebGL setup: low-power GPU preference, capped pixel ratio, zero heavy shadow maps!
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      powerPreference: 'low-power',
+    });
     this.renderer.setSize(width, height);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this._applyQualitySettings();
+    this.renderer.shadowMap.enabled = false;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMappingExposure = 1.05;
     this.container.appendChild(this.renderer.domElement);
 
-    const hemi = new THREE.HemisphereLight('#e5f6ff', '#d6b48a', 1.18);
+    // Warm Wind Waker / Ghibli sunlit lighting
+    const hemi = new THREE.HemisphereLight('#ecfbff', '#e4c392', 1.2);
     this.scene.add(hemi);
 
-    const sun = new THREE.DirectionalLight('#fff5dc', 1.75);
-    sun.position.set(28, 46, 22);
-    sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
-    sun.shadow.camera.near = 10;
-    sun.shadow.camera.far = 120;
-    const d = 42;
-    sun.shadow.camera.left = -d;
-    sun.shadow.camera.right = d;
-    sun.shadow.camera.top = d;
-    sun.shadow.camera.bottom = -d;
-    sun.shadow.bias = -0.0005;
+    const sun = new THREE.DirectionalLight('#fff4d8', 1.45);
+    sun.position.set(24, 42, 20);
     this.scene.add(sun);
 
-    const rim = new THREE.DirectionalLight('#9ad8ff', 0.52);
-    rim.position.set(-24, 18, -28);
+    const rim = new THREE.DirectionalLight('#a7e0ff', 0.42);
+    rim.position.set(-24, 16, -24);
     this.scene.add(rim);
+  }
+
+  _applyQualitySettings() {
+    const maxDpr = this.ecoMode ? 1.0 : 1.25;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
+    if (this.sakuraPetals.length) {
+      this.sakuraPetals.forEach((p) => {
+        p.visible = !this.ecoMode;
+      });
+    }
+  }
+
+  setEcoMode(enabled) {
+    this.ecoMode = Boolean(enabled);
+    this._applyQualitySettings();
+  }
+
+  /**
+   * Completely halts requestAnimationFrame rendering when inside full-screen scenes or Library (0% 3D GPU load!).
+   */
+  setPaused(paused) {
+    this.isPaused = Boolean(paused);
+    if (this.isPaused) {
+      this._stopLoop();
+    } else if (!this.isTabHidden) {
+      this._startLoop();
+    }
+  }
+
+  _startLoop() {
+    if (this._rafId || this.isPaused || this.isTabHidden) return;
+    this.lastRenderTime = performance.now();
+    this._rafId = requestAnimationFrame(this._animate);
+  }
+
+  _stopLoop() {
+    if (this._rafId) {
+      cancelAnimationFrame(this._rafId);
+      this._rafId = null;
+    }
   }
 
   _buildSkyAndClouds() {
@@ -229,69 +276,65 @@ export class SkyWorld {
     skyCanvas.height = 512;
     const ctx = skyCanvas.getContext('2d');
     const grad = ctx.createLinearGradient(0, 0, 0, 512);
-    grad.addColorStop(0.0, '#2a7fd4');
-    grad.addColorStop(0.38, '#5eb5f2');
-    grad.addColorStop(0.62, '#b9e7fa');
-    grad.addColorStop(0.82, '#e6f5fc');
-    grad.addColorStop(1.0, '#d8ecfa');
+    grad.addColorStop(0.0, '#2a84db');
+    grad.addColorStop(0.36, '#65bcf5');
+    grad.addColorStop(0.62, '#c5ecfc');
+    grad.addColorStop(0.84, '#edf7fc');
+    grad.addColorStop(1.0, '#dff0fa');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 4, 512);
 
     const skyTex = new THREE.CanvasTexture(skyCanvas);
     skyTex.colorSpace = THREE.SRGBColorSpace;
     const skyDome = new THREE.Mesh(
-      new THREE.SphereGeometry(130, 24, 16),
+      new THREE.SphereGeometry(128, 20, 14),
       new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, fog: false })
     );
     this.scene.add(skyDome);
 
-    const cloudMat = new THREE.MeshStandardMaterial({
-      color: '#ffffff',
-      roughness: 0.95,
-      metalness: 0,
-      transparent: true,
-      opacity: 0.92,
-    });
+    // Lightweight sculpted toon clouds (14 clusters instead of 28 for clean low draw calls!)
+    const cloudMat = createToonMaterial({ color: '#ffffff' });
+    const puffGeo = new THREE.DodecahedronGeometry(1, 1);
 
-    for (let i = 0; i < 28; i++) {
+    for (let i = 0; i < 14; i++) {
       const group = new THREE.Group();
-      const puffs = 3 + (i % 3);
-      for (let p = 0; p < puffs; p++) {
-        const radius = 2.4 + ((i + p) % 3) * 1.1;
-        const puff = new THREE.Mesh(new THREE.DodecahedronGeometry(radius, 1), cloudMat);
-        puff.position.set((p - (puffs - 1) / 2) * 2.5, (p % 2) * 0.55, ((p * 7) % 3 - 1) * 1.1);
-        puff.scale.set(1.25, 0.58, 1.05);
+      for (let p = 0; p < 3; p++) {
+        const puff = new THREE.Mesh(puffGeo, cloudMat);
+        const r = 2.6 + ((i + p) % 3) * 0.9;
+        puff.scale.set(r * 1.35, r * 0.56, r * 1.1);
+        puff.position.set((p - 1) * 2.8, (p % 2) * 0.55, ((p * 5) % 3 - 1) * 1.0);
         group.add(puff);
       }
-      const angle = (i / 28) * Math.PI * 2;
-      const dist = 16 + (i % 5) * 11;
+      const angle = (i / 14) * Math.PI * 2;
+      const dist = 18 + (i % 4) * 12;
       group.position.set(
-        Math.cos(angle) * dist + (i % 3) * 4,
-        -9.5 - (i % 4) * 2.6,
+        Math.cos(angle) * dist,
+        -9.5 - (i % 3) * 2.5,
         Math.sin(angle) * dist
       );
-      group.userData = { speed: 0.32 + (i % 4) * 0.12, baseY: group.position.y, phase: i * 0.7 };
+      group.userData = { speed: 0.3 + (i % 3) * 0.12, baseY: group.position.y, phase: i * 0.9 };
       this.scene.add(group);
       this.clouds.push(group);
     }
 
+    // Light drifting sakura petals (14 petals, hidden in Eco Mode)
     const petalMat = new THREE.MeshBasicMaterial({
       color: '#ffb7c5',
       side: THREE.DoubleSide,
       transparent: true,
       opacity: 0.85,
     });
-    const petalGeo = new THREE.PlaneGeometry(0.22, 0.14);
-    for (let i = 0; i < 24; i++) {
+    const petalGeo = new THREE.PlaneGeometry(0.24, 0.15);
+    for (let i = 0; i < 14; i++) {
       const petal = new THREE.Mesh(petalGeo, petalMat);
       petal.position.set(
-        (Math.random() - 0.5) * 20,
-        1.5 + Math.random() * 5.5,
-        (Math.random() - 0.5) * 20
+        (Math.random() - 0.5) * 18,
+        1.5 + Math.random() * 5.0,
+        (Math.random() - 0.5) * 18
       );
       petal.userData = {
-        vx: 0.28 + Math.random() * 0.3,
-        vy: -0.22 - Math.random() * 0.22,
+        vx: 0.3 + Math.random() * 0.25,
+        vy: -0.22 - Math.random() * 0.2,
         phase: Math.random() * Math.PI * 2,
       };
       this.scene.add(petal);
@@ -299,21 +342,20 @@ export class SkyWorld {
     }
   }
 
-  _buildFloatingBase(radius, topColor, rimColor, rockColor = '#9b7154', segments = 8) {
+  _buildFloatingBase(radius, topMatParams, rimColor, rockColor = '#9b7154', segments = 8) {
     const group = new THREE.Group();
-    const rockMat = new THREE.MeshStandardMaterial({ color: rockColor, roughness: 0.92, flatShading: true });
-    const rockDarkMat = new THREE.MeshStandardMaterial({ color: '#7a5740', roughness: 0.95, flatShading: true });
+    const rockMat = createToonMaterial({ color: rockColor, flatShading: true });
+    const rockDarkMat = createToonMaterial({ color: '#7a5740', flatShading: true });
 
     const underCone = new THREE.Mesh(
-      new THREE.CylinderGeometry(radius * 0.96, radius * 0.22, 5.4, segments),
+      new THREE.CylinderGeometry(radius * 0.96, radius * 0.24, 5.4, segments),
       rockMat
     );
     underCone.position.y = -3.1;
-    underCone.receiveShadow = true;
     group.add(underCone);
 
     const tipCone = new THREE.Mesh(
-      new THREE.ConeGeometry(radius * 0.38, 3.2, Math.max(5, segments - 2)),
+      new THREE.ConeGeometry(radius * 0.4, 3.2, Math.max(5, segments - 2)),
       rockDarkMat
     );
     tipCone.rotation.x = Math.PI;
@@ -321,19 +363,17 @@ export class SkyWorld {
     group.add(tipCone);
 
     const rim = new THREE.Mesh(
-      new THREE.CylinderGeometry(radius + 0.35, radius * 0.98, 0.72, segments),
-      new THREE.MeshStandardMaterial({ color: rimColor, roughness: 0.78 })
+      new THREE.CylinderGeometry(radius + 0.36, radius * 0.98, 0.74, segments),
+      createToonMaterial({ color: rimColor })
     );
     rim.position.y = -0.34;
-    rim.receiveShadow = true;
     group.add(rim);
 
     const topDeck = new THREE.Mesh(
       new THREE.CylinderGeometry(radius, radius, 0.22, segments),
-      new THREE.MeshStandardMaterial({ color: topColor, roughness: 0.8 })
+      createToonMaterial(topMatParams)
     );
     topDeck.position.y = -0.06;
-    topDeck.receiveShadow = true;
     topDeck.userData.walkable = true;
     group.add(topDeck);
     this.walkableMeshes.push(topDeck);
@@ -344,20 +384,19 @@ export class SkyWorld {
   _buildLantern(x, z, parent) {
     const g = new THREE.Group();
     g.position.set(x, 0, z);
-    const stone = new THREE.MeshStandardMaterial({ color: '#c8bfb0', roughness: 0.85 });
+    const stone = createToonMaterial({ color: '#cec4b4' });
     const post = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.2, 0.9, 6), stone);
     post.position.y = 0.45;
-    post.castShadow = true;
     const lamp = new THREE.Mesh(
       new THREE.BoxGeometry(0.38, 0.38, 0.38),
-      new THREE.MeshStandardMaterial({ color: '#fff3c4', emissive: '#ffbe4f', emissiveIntensity: 0.75 })
+      new THREE.MeshBasicMaterial({ color: '#ffefc2' })
     );
     lamp.position.y = 1.05;
-    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.42, 0.32, 4), stone);
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.44, 0.34, 4), stone);
     cap.rotation.y = Math.PI / 4;
     cap.position.y = 1.38;
-    cap.castShadow = true;
-    g.add(post, lamp, cap);
+    const shadow = createBakedShadow(0.5);
+    g.add(shadow, post, lamp, cap);
     parent.add(g);
   }
 
@@ -365,25 +404,24 @@ export class SkyWorld {
     const g = new THREE.Group();
     g.position.set(x, 0, z);
     g.scale.setScalar(scale);
-    const trunk = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.16, 0.26, 1.5, 7),
-      new THREE.MeshStandardMaterial({ color: '#6b4735', roughness: 0.9 })
-    );
-    trunk.position.y = 0.75;
-    trunk.castShadow = true;
-    g.add(trunk);
 
-    const blossomMat = new THREE.MeshStandardMaterial({ color: '#f7a8be', roughness: 0.75 });
-    const blossomMat2 = new THREE.MeshStandardMaterial({ color: '#fcd0de', roughness: 0.75 });
+    const trunk = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.16, 0.28, 1.6, 7),
+      createToonMaterial({ color: '#6e4935' })
+    );
+    trunk.position.y = 0.8;
+    g.add(createBakedShadow(1.15), trunk);
+
+    const blossomMat = createToonMaterial({ color: '#f9a8c0' });
+    const blossomLight = createToonMaterial({ color: '#ffd4e2' });
     [
-      [0, 2.0, 0, 0.95, blossomMat],
-      [-0.55, 1.75, 0.3, 0.65, blossomMat2],
-      [0.58, 1.8, -0.25, 0.68, blossomMat2],
-      [0.1, 2.35, -0.2, 0.6, blossomMat],
+      [0, 2.1, 0, 1.0, blossomMat],
+      [-0.58, 1.82, 0.3, 0.68, blossomLight],
+      [0.6, 1.86, -0.25, 0.72, blossomLight],
+      [0.12, 2.45, -0.18, 0.62, blossomMat],
     ].forEach(([cx, cy, cz, r, mat]) => {
       const puff = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 1), mat);
       puff.position.set(cx, cy, cz);
-      puff.castShadow = true;
       g.add(puff);
     });
     parent.add(g);
@@ -395,25 +433,20 @@ export class SkyWorld {
     g.rotation.y = rotY;
     g.scale.setScalar(scale);
 
-    const redMat = new THREE.MeshStandardMaterial({ color: '#d44235', roughness: 0.6 });
-    const darkMat = new THREE.MeshStandardMaterial({ color: '#272c36', roughness: 0.7 });
+    const redMat = createToonMaterial({ color: '#d94436' });
+    const darkMat = createToonMaterial({ color: '#272d38' });
 
-    const pillarL = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 3.1, 10), redMat);
+    const pillarL = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 3.1, 8), redMat);
     pillarL.position.set(-1.35, 1.55, 0);
-    pillarL.castShadow = true;
     const pillarR = pillarL.clone();
     pillarR.position.x = 1.35;
 
-    const topBeam = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.26, 0.36), redMat);
+    const topBeam = new THREE.Mesh(new THREE.BoxGeometry(3.85, 0.26, 0.36), redMat);
     topBeam.position.set(0, 3.1, 0);
-    topBeam.castShadow = true;
-
-    const capBeam = new THREE.Mesh(new THREE.BoxGeometry(4.1, 0.16, 0.44), darkMat);
+    const capBeam = new THREE.Mesh(new THREE.BoxGeometry(4.15, 0.16, 0.44), darkMat);
     capBeam.position.set(0, 3.28, 0);
-
     const subBeam = new THREE.Mesh(new THREE.BoxGeometry(3.1, 0.18, 0.24), redMat);
     subBeam.position.set(0, 2.52, 0);
-
     const plaque = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.48, 0.14), darkMat);
     plaque.position.set(0, 2.82, 0);
 
@@ -422,108 +455,109 @@ export class SkyWorld {
   }
 
   _buildWorldGeometry() {
-    const wallMat = new THREE.MeshStandardMaterial({ color: '#fbf4e4', roughness: 0.78 });
-    const woodMat = new THREE.MeshStandardMaterial({ color: '#6b422a', roughness: 0.72 });
+    const wallMat = createToonMaterial({ color: '#fcf5e6' });
+    const woodMat = createToonMaterial({ map: getWoodPlankTexture() });
+    const grassTex = getPainterlyGrassTexture();
 
-    // 1. CENTRAL HUB PLAZA
-    const plaza = this._buildFloatingBase(8.8, '#e3be84', '#c9934c', '#986949', 8);
+    // -----------------------------------------------------------------------
+    // 1. CENTRAL PLAZA (Painted golden flagstones + sakura + lanterns)
+    // -----------------------------------------------------------------------
+    const plaza = this._buildFloatingBase(
+      8.8,
+      { map: getFlagstoneTexture() },
+      '#c88e46',
+      '#9c6d4b',
+      8
+    );
     plaza.position.set(0, 0, 0);
 
     const centerTile = new THREE.Mesh(
-      new THREE.CylinderGeometry(3.6, 3.6, 0.14, 8),
-      new THREE.MeshStandardMaterial({ color: '#f3e7cf', roughness: 0.72 })
+      new THREE.CylinderGeometry(3.5, 3.5, 0.14, 8),
+      createToonMaterial({ color: '#f7ecda' })
     );
     centerTile.position.y = 0.02;
-    centerTile.receiveShadow = true;
     plaza.add(centerTile);
 
     const emblem = new THREE.Mesh(
-      new THREE.TorusGeometry(2.1, 0.12, 8, 24),
-      new THREE.MeshStandardMaterial({ color: '#d89b32', roughness: 0.45, metalness: 0.25 })
+      new THREE.TorusGeometry(2.15, 0.11, 6, 24),
+      createToonMaterial({ color: '#e3a532' })
     );
     emblem.rotation.x = Math.PI / 2;
     emblem.position.y = 0.1;
     plaza.add(emblem);
 
-    const grassMat = new THREE.MeshStandardMaterial({ color: '#4da45b', roughness: 0.88 });
+    const grassMat = createToonMaterial({ map: grassTex });
     [Math.PI / 4, (3 * Math.PI) / 4, (5 * Math.PI) / 4, (7 * Math.PI) / 4].forEach((a) => {
       const gx = Math.cos(a) * 5.6;
       const gz = Math.sin(a) * 5.6;
-      const patch = new THREE.Mesh(new THREE.CylinderGeometry(1.45, 1.55, 0.22, 6), grassMat);
+      const patch = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.6, 0.22, 6), grassMat);
       patch.position.set(gx, 0.08, gz);
-      patch.receiveShadow = true;
       plaza.add(patch);
       this._buildLantern(gx * 0.88, gz * 0.88, plaza);
     });
 
     this._buildSakuraTree(-5.9, -4.7, plaza, 1.05);
-    this._buildSakuraTree(5.9, -4.7, plaza, 0.95);
-    this._buildSakuraTree(-5.8, 5.1, plaza, 0.85);
+    this._buildSakuraTree(5.9, -4.7, plaza, 0.96);
+    this._buildSakuraTree(-5.8, 5.1, plaza, 0.86);
     this._buildSakuraTree(5.8, 5.1, plaza, 0.9);
     this._buildToriiGate(0, -7.2, 0, plaza, 0.95);
     this.scene.add(plaza);
 
-    // 2. SKY LIBRARY (North, Always Open)
-    const library = this._buildFloatingBase(7.8, '#e8dcc3', '#7f5e42', '#7d6252', 8);
+    // -----------------------------------------------------------------------
+    // 2. SKY LIBRARY (North — pagoda eaves, shoji lattice windows, knowledge orb)
+    // -----------------------------------------------------------------------
+    const library = this._buildFloatingBase(
+      7.8,
+      { map: getWoodPlankTexture(), color: '#f5e8cf' },
+      '#7d5c3e',
+      '#7f6353',
+      8
+    );
     library.position.set(0, 0, -24);
 
     const hall = new THREE.Group();
-    hall.position.set(0, 0, -2.8);
-    const roofMat = new THREE.MeshStandardMaterial({ color: '#2c4a6b', roughness: 0.62 });
-    const goldMat = new THREE.MeshStandardMaterial({ color: '#e8b343', roughness: 0.35, metalness: 0.35 });
-    const shojiMat = new THREE.MeshStandardMaterial({
-      color: '#fff4cf',
-      emissive: '#f5c364',
-      emissiveIntensity: 0.45,
-    });
+    hall.position.set(0, 0, -2.6);
+    const roofMat = createToonMaterial({ map: getRoofTileTexture('#2c527a', '#1d3854') });
+    const goldMat = createToonMaterial({ color: '#f0bc42' });
+    const shojiMat = new THREE.MeshBasicMaterial({ map: getShojiTexture() });
 
     const baseStep = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.45, 3.6), woodMat);
     baseStep.position.y = 0.22;
-    hall.add(baseStep);
+    hall.add(createBakedShadow(3.6), baseStep);
 
     const mainWalls = new THREE.Mesh(new THREE.BoxGeometry(6.0, 2.5, 2.9), wallMat);
     mainWalls.position.y = 1.65;
-    mainWalls.castShadow = true;
     hall.add(mainWalls);
 
     [-1.8, 0, 1.8].forEach((wx) => {
-      const win = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.45, 0.08), shojiMat);
-      win.position.set(wx, 1.65, 1.46);
+      const win = new THREE.Mesh(new THREE.BoxGeometry(1.15, 1.48, 0.08), shojiMat);
+      win.position.set(wx, 1.65, 1.47);
       hall.add(win);
     });
 
-    const roof1 = new THREE.Mesh(new THREE.ConeGeometry(5.1, 1.45, 4), roofMat);
+    const roof1 = new THREE.Mesh(new THREE.ConeGeometry(5.2, 1.5, 4), roofMat);
     roof1.rotation.y = Math.PI / 4;
-    roof1.scale.set(1.15, 1, 0.72);
+    roof1.scale.set(1.16, 1, 0.74);
     roof1.position.y = 3.55;
-    roof1.castShadow = true;
     hall.add(roof1);
 
     const upperTier = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.95, 1.8), wallMat);
     upperTier.position.y = 4.25;
     hall.add(upperTier);
 
-    const roof2 = new THREE.Mesh(new THREE.ConeGeometry(3.2, 1.15, 4), roofMat);
+    const roof2 = new THREE.Mesh(new THREE.ConeGeometry(3.3, 1.18, 4), roofMat);
     roof2.rotation.y = Math.PI / 4;
-    roof2.scale.set(1.18, 1, 0.75);
+    roof2.scale.set(1.18, 1, 0.76);
     roof2.position.y = 5.25;
-    roof2.castShadow = true;
     hall.add(roof2);
 
     const orbGroup = new THREE.Group();
     orbGroup.position.set(0, 6.8, 0.3);
     const orbCore = new THREE.Mesh(
-      new THREE.IcosahedronGeometry(0.95, 2),
-      new THREE.MeshStandardMaterial({
-        color: '#88ddff',
-        emissive: '#3ba6e8',
-        emissiveIntensity: 0.75,
-        transparent: true,
-        opacity: 0.85,
-        roughness: 0.15,
-      })
+      new THREE.IcosahedronGeometry(0.95, 1),
+      new THREE.MeshBasicMaterial({ color: '#7be0ff', transparent: true, opacity: 0.88 })
     );
-    const orbRing = new THREE.Mesh(new THREE.TorusGeometry(1.32, 0.06, 8, 28), goldMat);
+    const orbRing = new THREE.Mesh(new THREE.TorusGeometry(1.32, 0.06, 6, 22), goldMat);
     orbRing.rotation.x = Math.PI / 3;
     orbGroup.add(orbCore, orbRing);
     hall.add(orbGroup);
@@ -536,87 +570,106 @@ export class SkyWorld {
     this._buildSakuraTree(5.2, 0.4, library, 0.9);
     this.scene.add(library);
 
-    // 3. MATCHA CAFÉ (West, Open at Start)
-    const cafe = this._buildFloatingBase(7.5, '#f2e3c6', '#3388c9', '#8a6b52', 12);
+    // -----------------------------------------------------------------------
+    // 3. MATCHA CAFÉ (West — koi water rim + SPARKLING ANIMATED WATERFALL!)
+    // -----------------------------------------------------------------------
+    const cafe = this._buildFloatingBase(
+      7.5,
+      { map: getFlagstoneTexture(), color: '#faeed4' },
+      '#358bcf',
+      '#8c6c52',
+      12
+    );
     cafe.position.set(-24, 0, 0);
 
     const waterRing = new THREE.Mesh(
-      new THREE.RingGeometry(6.1, 7.3, 28),
-      new THREE.MeshStandardMaterial({
-        color: '#46b5e6',
-        emissive: '#1e6e9e',
-        emissiveIntensity: 0.22,
-        roughness: 0.2,
-      })
+      new THREE.RingGeometry(6.0, 7.35, 24),
+      new THREE.MeshBasicMaterial({ color: '#50c0ee', side: THREE.DoubleSide })
     );
     waterRing.rotation.x = -Math.PI / 2;
     waterRing.position.y = 0.065;
     cafe.add(waterRing);
 
+    // Sparkling stylized waterfall spilling off the southern-west edge into the clouds!
+    const waterfallTex = getWaterfallTexture();
+    const waterfallMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.1, 10.2),
+      new THREE.MeshBasicMaterial({
+        map: waterfallTex,
+        transparent: true,
+        opacity: 0.88,
+        side: THREE.DoubleSide,
+      })
+    );
+    waterfallMesh.position.set(-4.9, -5.0, 5.2);
+    waterfallMesh.rotation.y = -Math.PI / 4;
+    cafe.add(waterfallMesh);
+    this.animatedProps.waterfallTex = waterfallTex;
+
+    // Swirling mist puffs at the waterfall lip
+    const mistMat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.78 });
+    [-0.6, 0, 0.65].forEach((offset, idx) => {
+      const foam = new THREE.Mesh(new THREE.DodecahedronGeometry(0.55 + (idx % 2) * 0.2, 1), mistMat);
+      foam.position.set(-4.9 + offset * 0.7, -0.25, 5.2 + offset * 0.5);
+      cafe.add(foam);
+    });
+
     const shop = new THREE.Group();
     shop.position.set(-2.2, 0, -1.5);
     shop.rotation.y = 0.55;
+    shop.add(createBakedShadow(2.4));
 
-    const shopBody = new THREE.Mesh(
-      new THREE.BoxGeometry(3.8, 2.3, 2.8),
-      new THREE.MeshStandardMaterial({ color: '#fbf3e2', roughness: 0.8 })
-    );
+    const shopBody = new THREE.Mesh(new THREE.BoxGeometry(3.8, 2.3, 2.8), wallMat);
     shopBody.position.y = 1.15;
-    shopBody.castShadow = true;
     shop.add(shopBody);
 
+    const shopWin = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.15, 0.08), shojiMat);
+    shopWin.position.set(0, 1.18, 1.42);
+    shop.add(shopWin);
+
     const shopRoof = new THREE.Mesh(
-      new THREE.ConeGeometry(3.15, 1.35, 4),
-      new THREE.MeshStandardMaterial({ color: '#2b7350', roughness: 0.65 })
+      new THREE.ConeGeometry(3.2, 1.38, 4),
+      createToonMaterial({ map: getRoofTileTexture('#2d7a54', '#1d5439') })
     );
     shopRoof.rotation.y = Math.PI / 4;
-    shopRoof.scale.set(1.1, 1, 0.85);
+    shopRoof.scale.set(1.12, 1, 0.86);
     shopRoof.position.y = 2.95;
-    shopRoof.castShadow = true;
     shop.add(shopRoof);
 
     const awning = new THREE.Mesh(
       new THREE.BoxGeometry(3.4, 0.14, 1.05),
-      new THREE.MeshStandardMaterial({ color: '#399666', roughness: 0.7 })
+      createToonMaterial({ color: '#3b9b6a' })
     );
     awning.position.set(0, 1.85, 1.75);
     awning.rotation.x = 0.28;
     shop.add(awning);
 
     const cup = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.68, 0.48, 0.72, 14),
-      new THREE.MeshStandardMaterial({ color: '#fff8ee', roughness: 0.5 })
+      new THREE.CylinderGeometry(0.68, 0.48, 0.72, 12),
+      createToonMaterial({ color: '#fff8ee' })
     );
     cup.position.set(0, 3.85, 0);
     const matchaTop = new THREE.Mesh(
-      new THREE.CircleGeometry(0.6, 14),
-      new THREE.MeshStandardMaterial({ color: '#61a847', roughness: 0.6 })
+      new THREE.CircleGeometry(0.6, 12),
+      createToonMaterial({ color: '#61b249' })
     );
     matchaTop.rotation.x = -Math.PI / 2;
     matchaTop.position.set(0, 4.22, 0);
     shop.add(cup, matchaTop);
 
-    const steamMat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.65 });
-    for (let s = 0; s < 3; s++) {
-      const puff = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 8), steamMat);
-      puff.position.set(-24 - 2.2 + (s - 1) * 0.25, 4.6 + s * 0.55, -1.5);
-      puff.userData = { baseY: 4.5, phase: s * 2.1 };
-      this.scene.add(puff);
-      this.steamPuffs.push(puff);
-    }
-
     const buildTable = (tx, tz, parasolColor) => {
       const t = new THREE.Group();
       t.position.set(tx, 0, tz);
-      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 0.78, 8), woodMat);
+      t.add(createBakedShadow(1.0));
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 0.78, 6), woodMat);
       leg.position.y = 0.39;
-      const top = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.72, 0.1, 12), wallMat);
+      const top = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.72, 0.1, 10), wallMat);
       top.position.y = 0.8;
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 1.9, 6), woodMat);
       pole.position.y = 1.6;
       const parasol = new THREE.Mesh(
         new THREE.ConeGeometry(1.15, 0.48, 8),
-        new THREE.MeshStandardMaterial({ color: parasolColor, roughness: 0.7 })
+        createToonMaterial({ color: parasolColor })
       );
       parasol.position.y = 2.55;
       t.add(leg, top, pole, parasol);
@@ -627,13 +680,21 @@ export class SkyWorld {
     cafe.add(shop);
     this.scene.add(cafe);
 
-    // 4. LOCAL MARKET (East, ★ 2 Star Gate)
-    const market = this._buildFloatingBase(7.5, '#68b45c', '#458a3e', '#946d4c', 10);
+    // -----------------------------------------------------------------------
+    // 4. LOCAL MARKET (East — painterly grass + shotengai stalls + lantern garlands!)
+    // -----------------------------------------------------------------------
+    const market = this._buildFloatingBase(
+      7.5,
+      { map: grassTex },
+      '#468c3e',
+      '#946d4c',
+      10
+    );
     market.position.set(24, 0, 0);
 
     const lane = new THREE.Mesh(
       new THREE.CylinderGeometry(4.4, 4.4, 0.1, 8),
-      new THREE.MeshStandardMaterial({ color: '#e5cfab', roughness: 0.85 })
+      createToonMaterial({ map: getFlagstoneTexture() })
     );
     lane.position.y = 0.03;
     market.add(lane);
@@ -642,9 +703,12 @@ export class SkyWorld {
       const stall = new THREE.Group();
       stall.position.set(sx, 0, sz);
       stall.rotation.y = ry;
+      stall.add(createBakedShadow(1.65));
+
       const counter = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.92, 1.2), woodMat);
       counter.position.y = 0.46;
       stall.add(counter);
+
       [
         [-1.2, -0.5],
         [1.2, -0.5],
@@ -655,36 +719,64 @@ export class SkyWorld {
         p.position.set(px, 1.15, pz);
         stall.add(p);
       });
+
       const roof = new THREE.Mesh(
         new THREE.BoxGeometry(3.0, 0.18, 1.75),
-        new THREE.MeshStandardMaterial({ color: awningColor, roughness: 0.65 })
+        createToonMaterial({ color: awningColor })
       );
       roof.position.set(0, 2.35, 0.08);
       roof.rotation.x = 0.14;
       stall.add(roof);
+
       for (let n = 0; n < 3; n++) {
         const cloth = new THREE.Mesh(
           new THREE.BoxGeometry(0.75, 0.52, 0.06),
-          new THREE.MeshStandardMaterial({ color: n % 2 === 0 ? awningColor : accentColor })
+          createToonMaterial({ color: n % 2 === 0 ? awningColor : accentColor })
         );
         cloth.position.set(-0.85 + n * 0.85, 1.98, 0.72);
         stall.add(cloth);
       }
       market.add(stall);
     };
-    buildStall(2.4, -3.0, -0.55, '#c84630', '#f5e6cc');
-    buildStall(3.2, 1.6, -1.55, '#2b5d8a', '#f2c85b');
-    buildStall(-1.4, 3.9, 2.85, '#d98a2b', '#fff5dc');
+    buildStall(2.4, -3.0, -0.55, '#d14a34', '#f7e9cf');
+    buildStall(3.2, 1.6, -1.55, '#2b6190', '#f4cb5f');
+    buildStall(-1.4, 3.9, 2.85, '#df8f2e', '#fff6df');
+
+    // Overhead glowing festival paper lanterns across the market square!
+    const redLanternMat = new THREE.MeshBasicMaterial({ color: '#ff7052' });
+    const creamLanternMat = new THREE.MeshBasicMaterial({ color: '#fff0bd' });
+    for (let i = 0; i < 6; i++) {
+      const t = i / 5;
+      const lx = -2.2 + t * 5.2;
+      const lz = -2.4 + t * 4.4;
+      const ly = 3.2 - Math.sin(t * Math.PI) * 0.45;
+      const orb = new THREE.Mesh(
+        new THREE.SphereGeometry(0.24, 8, 8),
+        i % 2 === 0 ? redLanternMat : creamLanternMat
+      );
+      orb.position.set(lx, ly, lz);
+      orb.scale.set(0.9, 1.15, 0.9);
+      market.add(orb);
+    }
+
     this._buildLantern(-2.8, -3.6, market);
     this.scene.add(market);
 
-    // 5. SKY STATION (South, ★ 4 Star Gate)
-    const station = this._buildFloatingBase(7.6, '#d9dfe6', '#60758c', '#746c69', 8);
+    // -----------------------------------------------------------------------
+    // 5. SKY STATION (South — elevated rail platform + clock + sky train)
+    // -----------------------------------------------------------------------
+    const station = this._buildFloatingBase(
+      7.6,
+      { color: '#dde3ea' },
+      '#5b738c',
+      '#746c69',
+      8
+    );
     station.position.set(0, 0, 24);
 
     const tactileStrip = new THREE.Mesh(
       new THREE.BoxGeometry(9.6, 0.06, 0.42),
-      new THREE.MeshStandardMaterial({ color: '#f2c335', roughness: 0.75 })
+      createToonMaterial({ color: '#f5c738' })
     );
     tactileStrip.position.set(0, 0.08, 4.2);
     station.add(tactileStrip);
@@ -693,22 +785,22 @@ export class SkyWorld {
     canopy.position.set(0, 0, 2.6);
     [-2.2, 2.2].forEach((px) => {
       const col = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.14, 0.16, 2.9, 8),
-        new THREE.MeshStandardMaterial({ color: '#24476e', roughness: 0.6 })
+        new THREE.CylinderGeometry(0.14, 0.16, 2.9, 6),
+        createToonMaterial({ color: '#24476e' })
       );
       col.position.set(px, 1.45, 0);
       canopy.add(col);
     });
     const canopyRoof = new THREE.Mesh(
       new THREE.BoxGeometry(6.0, 0.24, 2.6),
-      new THREE.MeshStandardMaterial({ color: '#355c87', roughness: 0.55 })
+      createToonMaterial({ color: '#38628f' })
     );
     canopyRoof.position.set(0, 2.95, 0);
     canopy.add(canopyRoof);
 
     const clockMesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.52, 0.52, 0.14, 18),
-      new THREE.MeshStandardMaterial({ map: createClockTexture(), roughness: 0.4 })
+      new THREE.CylinderGeometry(0.52, 0.52, 0.14, 14),
+      new THREE.MeshBasicMaterial({ map: createClockTexture() })
     );
     clockMesh.rotation.x = Math.PI / 2;
     clockMesh.position.set(0, 3.45, -1.1);
@@ -717,13 +809,9 @@ export class SkyWorld {
 
     const trainGroup = new THREE.Group();
     trainGroup.position.set(0.4, 0.9, 6.4);
-    const trainBodyMat = new THREE.MeshStandardMaterial({ color: '#f7f9fc', roughness: 0.45 });
-    const trainStripeMat = new THREE.MeshStandardMaterial({ color: '#2c7ac9', roughness: 0.4 });
-    const windowMat = new THREE.MeshStandardMaterial({
-      color: '#bfe8ff',
-      emissive: '#6cc0f5',
-      emissiveIntensity: 0.35,
-    });
+    const trainBodyMat = createToonMaterial({ color: '#f8fafd' });
+    const trainStripeMat = createToonMaterial({ color: '#2f82d1' });
+    const windowMat = new THREE.MeshBasicMaterial({ color: '#a8e0ff' });
     [-2.5, 2.5].forEach((cx) => {
       const car = new THREE.Mesh(new THREE.BoxGeometry(4.4, 1.75, 1.75), trainBodyMat);
       car.position.x = cx;
@@ -739,8 +827,8 @@ export class SkyWorld {
   }
 
   _buildBridgesGatesAndPortals() {
-    const plankMat = new THREE.MeshStandardMaterial({ color: '#b87f47', roughness: 0.82 });
-    const railMat = new THREE.MeshStandardMaterial({ color: '#8f5d32', roughness: 0.8 });
+    const plankMat = createToonMaterial({ map: getWoodPlankTexture() });
+    const railMat = createToonMaterial({ color: '#8f5d32' });
 
     for (const bridge of BRIDGES) {
       const width = bridge.xMax - bridge.xMin;
@@ -753,7 +841,6 @@ export class SkyWorld {
 
       const deck = new THREE.Mesh(new THREE.BoxGeometry(width, 0.34, length), plankMat);
       deck.position.y = -0.15;
-      deck.receiveShadow = true;
       deck.userData.walkable = true;
       bridgeGroup.add(deck);
       this.walkableMeshes.push(deck);
@@ -763,7 +850,7 @@ export class SkyWorld {
           const rail = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.22, length), railMat);
           rail.position.set(rx, 0.72, 0);
           bridgeGroup.add(rail);
-          for (let p = -length / 2 + 1; p <= length / 2 - 1; p += 2.2) {
+          for (let p = -length / 2 + 1; p <= length / 2 - 1; p += 2.6) {
             const post = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.9, 0.22), railMat);
             post.position.set(rx, 0.38, p);
             bridgeGroup.add(post);
@@ -774,7 +861,7 @@ export class SkyWorld {
           const rail = new THREE.Mesh(new THREE.BoxGeometry(width, 0.22, 0.18), railMat);
           rail.position.set(0, 0.72, rz);
           bridgeGroup.add(rail);
-          for (let p = -width / 2 + 1; p <= width / 2 - 1; p += 2.2) {
+          for (let p = -width / 2 + 1; p <= width / 2 - 1; p += 2.6) {
             const post = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.9, 0.22), railMat);
             post.position.set(p, 0.38, rz);
             bridgeGroup.add(post);
@@ -783,23 +870,16 @@ export class SkyWorld {
       }
       this.scene.add(bridgeGroup);
 
-      // Mario 64-style Star Gate
       if (bridge.gatePos) {
         const targetIsland = ISLAND_BY_ID[bridge.targetIslandId];
         const gateGroup = new THREE.Group();
         gateGroup.position.set(bridge.gatePos.x, 0, bridge.gatePos.z);
         gateGroup.rotation.y = bridge.gatePos.rotY;
 
-        const pillarMat = new THREE.MeshStandardMaterial({ color: '#d44235', roughness: 0.5 });
-        const goldMat = new THREE.MeshStandardMaterial({
-          color: '#ffd04d',
-          emissive: '#e59a18',
-          emissiveIntensity: 0.45,
-          roughness: 0.28,
-          metalness: 0.4,
-        });
+        const pillarMat = createToonMaterial({ color: '#d94436' });
+        const goldMat = createToonMaterial({ color: '#ffd24d', emissive: '#e59a18', emissiveIntensity: 0.3 });
 
-        const pL = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 3.2, 10), pillarMat);
+        const pL = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 3.2, 8), pillarMat);
         pL.position.set(-1.85, 1.6, 0);
         const pR = pL.clone();
         pR.position.x = 1.85;
@@ -812,7 +892,7 @@ export class SkyWorld {
           new THREE.MeshBasicMaterial({
             color: '#ffd966',
             transparent: true,
-            opacity: 0.36,
+            opacity: 0.34,
             side: THREE.DoubleSide,
           })
         );
@@ -820,11 +900,11 @@ export class SkyWorld {
         gateGroup.add(barrier);
 
         const starGeo = new THREE.ExtrudeGeometry(createStarShape(0.68, 0.32, 5), {
-          depth: 0.24,
+          depth: 0.22,
           bevelEnabled: true,
-          bevelThickness: 0.08,
-          bevelSize: 0.06,
-          bevelSegments: 2,
+          bevelThickness: 0.06,
+          bevelSize: 0.05,
+          bevelSegments: 1,
         });
         starGeo.center();
         const starMesh = new THREE.Mesh(starGeo, goldMat);
@@ -853,14 +933,13 @@ export class SkyWorld {
       }
     }
 
-    // Glowing Mario 64-style Entrance Portals on each satellite island
     for (const island of ISLANDS) {
       if (!island.portalPos) continue;
       const portalGroup = new THREE.Group();
       portalGroup.position.set(island.portalPos.x, 0, island.portalPos.z);
 
       const outerRing = new THREE.Mesh(
-        new THREE.RingGeometry(1.45, 1.95, 32),
+        new THREE.RingGeometry(1.45, 1.95, 24),
         new THREE.MeshBasicMaterial({
           color: island.accent,
           transparent: true,
@@ -872,7 +951,7 @@ export class SkyWorld {
       outerRing.position.y = 0.08;
 
       const innerPad = new THREE.Mesh(
-        new THREE.CircleGeometry(1.42, 32),
+        new THREE.CircleGeometry(1.42, 24),
         new THREE.MeshBasicMaterial({
           color: '#fff6d6',
           transparent: true,
@@ -884,7 +963,7 @@ export class SkyWorld {
       innerPad.position.y = 0.07;
 
       const beam = new THREE.Mesh(
-        new THREE.CylinderGeometry(1.55, 1.75, 2.2, 24, 1, true),
+        new THREE.CylinderGeometry(1.55, 1.75, 2.2, 18, 1, true),
         new THREE.MeshBasicMaterial({
           color: island.accent,
           transparent: true,
@@ -902,13 +981,12 @@ export class SkyWorld {
           depthTest: false,
         })
       );
-      signSprite.scale.set(4.1, 1.26, 1);
+      signSprite.scale.set(4.0, 1.22, 1);
       signSprite.position.set(0, 3.0, 0);
       signSprite.renderOrder = 21;
 
-      // Clickable portal hitbox so clicking the glowing portal walks you straight there
       const hitbox = new THREE.Mesh(
-        new THREE.CylinderGeometry(2.1, 2.1, 3.4, 12),
+        new THREE.CylinderGeometry(2.1, 2.1, 3.4, 10),
         new THREE.MeshBasicMaterial({ visible: false })
       );
       hitbox.position.y = 1.7;
@@ -935,7 +1013,7 @@ export class SkyWorld {
       char.root.rotation.y = npc.facing;
 
       const ring = new THREE.Mesh(
-        new THREE.RingGeometry(0.68, 0.92, 24),
+        new THREE.RingGeometry(0.68, 0.92, 20),
         new THREE.MeshBasicMaterial({
           color: '#e5a01d',
           transparent: true,
@@ -948,7 +1026,7 @@ export class SkyWorld {
       char.root.add(ring);
 
       const hitbox = new THREE.Mesh(
-        new THREE.CylinderGeometry(1.1, 1.1, 2.9, 10),
+        new THREE.CylinderGeometry(1.1, 1.1, 2.9, 8),
         new THREE.MeshBasicMaterial({ visible: false })
       );
       hitbox.position.y = 1.45;
@@ -981,22 +1059,18 @@ export class SkyWorld {
   }
 
   _buildWayfindingArrow() {
-    // Sleek golden 3D directional pointer orbiting gently around the player's feet
     const pivot = new THREE.Group();
-    const arrowMat = new THREE.MeshStandardMaterial({
+    const arrowMat = createToonMaterial({
       color: '#ffd24d',
       emissive: '#e59a18',
-      emissiveIntensity: 0.55,
-      roughness: 0.3,
+      emissiveIntensity: 0.45,
     });
     const cone = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.68, 4), arrowMat);
     cone.rotation.x = Math.PI / 2;
     cone.position.set(0, 0.28, 1.45);
-    pivot.add(cone);
-
     const stem = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.1, 0.35), arrowMat);
     stem.position.set(0, 0.28, 1.0);
-    pivot.add(stem);
+    pivot.add(cone, stem);
 
     this.scene.add(pivot);
     this.guideArrow = pivot;
@@ -1004,7 +1078,7 @@ export class SkyWorld {
 
   _buildClickMarker() {
     const marker = new THREE.Mesh(
-      new THREE.RingGeometry(0.32, 0.52, 24),
+      new THREE.RingGeometry(0.32, 0.52, 20),
       new THREE.MeshBasicMaterial({
         color: '#f2b830',
         transparent: true,
@@ -1020,6 +1094,15 @@ export class SkyWorld {
   }
 
   _bindEvents() {
+    this._onVisibilityChange = () => {
+      this.isTabHidden = document.hidden;
+      if (this.isTabHidden) {
+        this._stopLoop();
+      } else if (!this.isPaused) {
+        this._startLoop();
+      }
+    };
+
     this._onResize = () => {
       const w = this.container.clientWidth || window.innerWidth;
       const h = this.container.clientHeight || window.innerHeight;
@@ -1083,7 +1166,6 @@ export class SkyWorld {
       this.pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
       this.raycaster.setFromCamera(this.pointer, this.camera);
 
-      // 1. Click Guide Hana
       const npcHits = this.raycaster.intersectObjects(this.npcHitboxes, false);
       if (npcHits.length > 0) {
         const npcId = npcHits[0].object.userData.npcId;
@@ -1106,15 +1188,12 @@ export class SkyWorld {
         }
       }
 
-      // 2. Click a glowing island portal
       const portalHits = this.raycaster.intersectObjects(this.portalHitboxes, false);
       if (portalHits.length > 0) {
-        const targetIslandId = portalHits[0].object.userData.portalIslandId;
-        this.walkToIslandPortal(targetIslandId);
+        this.walkToIslandPortal(portalHits[0].object.userData.portalIslandId);
         return;
       }
 
-      // 3. Click walkable ground or bridge
       const groundHits = this.raycaster.intersectObjects(this.walkableMeshes, false);
       if (groundHits.length > 0) {
         const pt = groundHits[0].point;
@@ -1136,6 +1215,7 @@ export class SkyWorld {
 
     this._onContextMenu = (e) => e.preventDefault();
 
+    document.addEventListener('visibilitychange', this._onVisibilityChange);
     window.addEventListener('resize', this._onResize);
     window.addEventListener('keydown', this._onKeyDown);
     window.addEventListener('keyup', this._onKeyUp);
@@ -1176,9 +1256,6 @@ export class SkyWorld {
     this.isTalkFocus = focused;
   }
 
-  /**
-   * Smoothly auto-walks the player via the center hub toward the target island's glowing portal!
-   */
   walkToIslandPortal(islandId) {
     const island = ISLAND_BY_ID[islandId];
     if (!island) return false;
@@ -1187,15 +1264,13 @@ export class SkyWorld {
       return false;
     }
     if (!island.portalPos) {
-      // Walk back to Central Plaza
-      this.waypoints = [{ x: 0, z: 3.4, interactNpcId: null }];
-      this.clickMarker.position.set(0, 0.08, 3.4);
+      this.waypoints = [{ x: 0, z: 2.2, interactNpcId: null }];
+      this.clickMarker.position.set(0, 0.08, 2.2);
       this.clickMarker.visible = true;
       return true;
     }
 
     const queue = [];
-    // If not already aligned with that bridge, route cleanly through Plaza center first
     const distFromCenter = Math.hypot(this.playerPos.x, this.playerPos.z);
     const sameQuadrant =
       (islandId === 'library' && Math.abs(this.playerPos.x) < 1.8 && this.playerPos.z < 0) ||
@@ -1214,16 +1289,12 @@ export class SkyWorld {
     return true;
   }
 
-  /**
-   * Places the player gently on the bridge outside the island portal after exiting a scene.
-   */
   returnFromIsland(islandId) {
     const island = ISLAND_BY_ID[islandId];
     if (!island) return;
-    const pos = island.exitPos || { x: 0, z: 4.0 };
+    const pos = island.exitPos || { x: 0, z: 2.2 };
     this.playerPos.set(pos.x, 0, pos.z);
     this.player.root.position.copy(this.playerPos);
-    // Face back toward Central Plaza
     this.playerFacing = Math.atan2(-pos.x, -pos.z);
     this.player.root.rotation.y = this.playerFacing;
     this.waypoints = [];
@@ -1232,9 +1303,6 @@ export class SkyWorld {
     this._updateIslandDetection();
   }
 
-  /**
-   * Fast-travel smoothly to an island (or enter it cleanly if already unlocked).
-   */
   warpToIsland(islandId) {
     const island = ISLAND_BY_ID[islandId];
     if (!island) return false;
@@ -1242,12 +1310,12 @@ export class SkyWorld {
       this._notifyLockedGate(islandId);
       return false;
     }
-    const pos = island.spawn || { x: 0, z: 4.0 };
+    const pos = island.spawn || { x: 0, z: 2.2 };
     this.playerPos.set(pos.x, 0, pos.z);
     this.player.root.position.copy(this.playerPos);
     this.waypoints = [];
     this.clickMarker.visible = false;
-    this._spawnStarBurst(this.playerPos.x, 1.0, this.playerPos.z, 14);
+    this._spawnStarBurst(this.playerPos.x, 1.0, this.playerPos.z, 12);
     this._updateIslandDetection();
     return true;
   }
@@ -1269,7 +1337,7 @@ export class SkyWorld {
         gate.starMesh.visible = !unlocked;
         gate.badgeSprite.visible = !unlocked;
         if (shouldCelebrate) {
-          this._spawnStarBurst(gate.group.position.x, 1.8, gate.group.position.z, 32);
+          this._spawnStarBurst(gate.group.position.x, 1.8, gate.group.position.z, 24);
         }
       }
 
@@ -1295,7 +1363,7 @@ export class SkyWorld {
     this.unlockedIslands = nextUnlocked;
   }
 
-  _spawnStarBurst(x, y, z, count = 26) {
+  _spawnStarBurst(x, y, z, count = 20) {
     const colors = ['#ffd54f', '#fff3a1', '#67d4ff', '#ff9db5'];
     for (let i = 0; i < count; i++) {
       const mesh = new THREE.Mesh(
@@ -1324,15 +1392,41 @@ export class SkyWorld {
     }
   }
 
-  _animate() {
+  _animate(now) {
+    if (this.isPaused || this.isTabHidden) {
+      this._rafId = null;
+      return;
+    }
     this._rafId = requestAnimationFrame(this._animate);
-    const dt = Math.min(this.clock.getDelta(), 0.05);
-    const t = this.clock.elapsedTime;
 
-    // Smooth camera yaw interpolation
+    // Smart thermal frame pacing:
+    // Active moving/orbiting -> ~45fps (30fps in Eco Mode); Idle standing still -> ~24fps!
+    const isActivelyInteracting =
+      this.keys.size > 0 ||
+      this.waypoints.length > 0 ||
+      this.isDraggingCamera ||
+      this.burstParticles.length > 0 ||
+      Math.abs(this.targetCameraYaw - this.cameraYaw) > 0.005;
+
+    const minFrameMs = this.ecoMode
+      ? isActivelyInteracting
+        ? 33
+        : 55
+      : isActivelyInteracting
+        ? 22
+        : 40;
+
+    const elapsedMs = now - this.lastRenderTime;
+    if (elapsedMs < minFrameMs) return;
+    this.lastRenderTime = now;
+
+    const dt = Math.min(elapsedMs / 1000, 0.06);
+    this.elapsedTime += dt;
+    const t = this.elapsedTime;
+
     this.cameraYaw += (this.targetCameraYaw - this.cameraYaw) * Math.min(1, dt * 10);
 
-    // 1. Player movement (camera-relative WASD + waypoint auto-walk)
+    // 1. Player movement
     let vx = 0;
     let vz = 0;
     const speed = 7.6;
@@ -1349,7 +1443,6 @@ export class SkyWorld {
         const len = Math.hypot(inputX, inputZ);
         inputX /= len;
         inputZ /= len;
-        // Rotate movement vector by current camera yaw so W always moves forward into view
         const cosY = Math.cos(this.cameraYaw);
         const sinY = Math.sin(this.cameraYaw);
         vx = (inputX * cosY + inputZ * sinY) * speed;
@@ -1364,9 +1457,7 @@ export class SkyWorld {
           this.waypoints.shift();
           if (this.waypoints.length === 0) {
             this.clickMarker.visible = false;
-            if (wp.interactNpcId) {
-              this.callbacks.onNpcInteract?.(wp.interactNpcId);
-            }
+            if (wp.interactNpcId) this.callbacks.onNpcInteract?.(wp.interactNpcId);
           }
         } else {
           vx = (dx / dist) * speed;
@@ -1401,7 +1492,6 @@ export class SkyWorld {
       }
     }
 
-    // Animate chibi avatar
     this.player.root.position.set(this.playerPos.x, 0, this.playerPos.z);
     this.player.root.rotation.y = this.playerFacing;
     if (isMoving) {
@@ -1417,12 +1507,11 @@ export class SkyWorld {
       this.player.rightLeg.rotation.x *= 0.82;
       this.player.leftArm.rotation.x *= 0.82;
       this.player.rightArm.rotation.x *= 0.82;
-      this.player.bodyRoot.position.y = Math.sin(t * 2.8) * 0.03;
+      this.player.bodyRoot.position.y = Math.sin(t * 2.6) * 0.03;
     }
 
     this._updateIslandDetection();
 
-    // 2. Check Mario 64-style glowing portal entry!
     if (this.inputEnabled && performance.now() > this.portalCooldownUntil) {
       const enteredIslandId = detectEnteredPortal(this.playerPos.x, this.playerPos.z, this.unlockedIslands);
       if (enteredIslandId) {
@@ -1432,7 +1521,7 @@ export class SkyWorld {
       }
     }
 
-    // 3. Guide Hana proximity & friendly wave
+    // Guide Hana proximity
     let closestNpcId = null;
     for (const [npcId, entry] of this.npcEntries.entries()) {
       const dist = Math.hypot(
@@ -1440,7 +1529,7 @@ export class SkyWorld {
         this.playerPos.z - entry.npc.position.z
       );
       entry.char.bodyRoot.position.y = Math.sin(t * 2.4) * 0.035;
-      entry.ring.scale.setScalar(1 + Math.sin(t * 3.2) * 0.06);
+      entry.ring.scale.setScalar(1 + Math.sin(t * 3.0) * 0.06);
 
       if (dist < 5.0) {
         const lookAngle = Math.atan2(
@@ -1455,7 +1544,6 @@ export class SkyWorld {
       } else {
         entry.char.rightArm.rotation.z *= 0.9;
       }
-
       if (dist < 3.2) closestNpcId = npcId;
     }
 
@@ -1464,7 +1552,7 @@ export class SkyWorld {
       this.callbacks.onNearbyNpcChange?.(closestNpcId);
     }
 
-    // 4. Wayfinding golden 3D pointer arrow near player's feet
+    // Wayfinding golden pointer
     if (this.objectiveTarget?.targetPos && !this.isPreviewMode && !this.isTalkFocus) {
       const tx = this.objectiveTarget.targetPos.x;
       const tz = this.objectiveTarget.targetPos.z;
@@ -1478,50 +1566,50 @@ export class SkyWorld {
       this.guideArrow.visible = false;
     }
 
-    // 5. Animate Portals, Star Gates, Clouds, Sakura, Steam, Burst Particles
+    // Animate waterfall UV scroll, portals, Star Gates, clouds, petals
+    if (this.animatedProps.waterfallTex) {
+      this.animatedProps.waterfallTex.offset.y = (t * 0.65) % 1;
+    }
+
     for (const [id, portal] of this.portals.entries()) {
       if (!portal.group.visible) continue;
       const isTarget = this.objectiveTarget?.targetIslandId === id;
-      const pulse = 1 + Math.sin(t * (isTarget ? 4.4 : 2.6)) * (isTarget ? 0.1 : 0.05);
-      portal.outerRing.scale.setScalar(pulse);
-      portal.beam.material.opacity = (isTarget ? 0.24 : 0.12) + Math.sin(t * 3.5) * 0.05;
-      portal.signSprite.position.y = 3.0 + Math.sin(t * 2.2) * 0.12;
+      portal.outerRing.scale.setScalar(1 + Math.sin(t * (isTarget ? 4.2 : 2.5)) * (isTarget ? 0.1 : 0.05));
+      portal.beam.material.opacity = (isTarget ? 0.24 : 0.12) + Math.sin(t * 3.2) * 0.05;
+      portal.signSprite.position.y = 3.0 + Math.sin(t * 2.0) * 0.11;
     }
 
     for (const gate of this.starGates.values()) {
       if (!gate.unlocked) {
-        gate.starMesh.rotation.y = t * 1.9;
-        gate.starMesh.position.y = 1.85 + Math.sin(t * 3.2) * 0.16;
-        gate.barrier.material.opacity = 0.28 + Math.sin(t * 4.0) * 0.09;
+        gate.starMesh.rotation.y = t * 1.8;
+        gate.starMesh.position.y = 1.85 + Math.sin(t * 3.0) * 0.15;
       }
     }
 
     if (this.animatedProps.libraryOrb) {
-      this.animatedProps.libraryOrb.rotation.y = t * 0.85;
-      this.animatedProps.libraryOrb.position.y = 6.8 + Math.sin(t * 2.1) * 0.22;
+      this.animatedProps.libraryOrb.rotation.y = t * 0.8;
+      this.animatedProps.libraryOrb.position.y = 6.8 + Math.sin(t * 2.0) * 0.2;
     }
     if (this.animatedProps.skyTrain) {
-      this.animatedProps.skyTrain.position.y = 0.9 + Math.sin(t * 1.8) * 0.08;
+      this.animatedProps.skyTrain.position.y = 0.9 + Math.sin(t * 1.7) * 0.07;
     }
+
     for (const cloud of this.clouds) {
       cloud.position.x += cloud.userData.speed * dt;
       if (cloud.position.x > 64) cloud.position.x = -64;
-      cloud.position.y = cloud.userData.baseY + Math.sin(t * 0.6 + cloud.userData.phase) * 0.35;
     }
-    for (const puff of this.steamPuffs) {
-      const cycle = ((t * 0.55 + puff.userData.phase) % 2.2) / 2.2;
-      puff.position.y = puff.userData.baseY + cycle * 1.9;
-      puff.scale.setScalar(0.5 + cycle * 1.1);
-      puff.material.opacity = (1 - cycle) * 0.58;
-    }
-    for (const petal of this.sakuraPetals) {
-      petal.position.x += petal.userData.vx * dt;
-      petal.position.y += petal.userData.vy * dt;
-      petal.rotation.x = t * 1.6 + petal.userData.phase;
-      if (petal.position.y < 0.2 || petal.position.x > 14) {
-        petal.position.set(-12 + Math.random() * 18, 6 + Math.random() * 3, (Math.random() - 0.5) * 18);
+
+    if (!this.ecoMode) {
+      for (const petal of this.sakuraPetals) {
+        petal.position.x += petal.userData.vx * dt;
+        petal.position.y += petal.userData.vy * dt;
+        petal.rotation.x = t * 1.5 + petal.userData.phase;
+        if (petal.position.y < 0.2 || petal.position.x > 13) {
+          petal.position.set(-11 + Math.random() * 16, 5.5 + Math.random() * 3, (Math.random() - 0.5) * 16);
+        }
       }
     }
+
     for (let i = this.burstParticles.length - 1; i >= 0; i--) {
       const p = this.burstParticles[i];
       p.position.x += p.userData.vx * dt;
@@ -1530,7 +1618,6 @@ export class SkyWorld {
       p.userData.vy -= 9.5 * dt;
       p.userData.life -= dt * 1.15;
       p.rotation.x += 5 * dt;
-      p.rotation.y += 6 * dt;
       p.material.opacity = Math.max(0, p.userData.life);
       if (p.userData.life <= 0) {
         this.scene.remove(p);
@@ -1541,37 +1628,33 @@ export class SkyWorld {
     }
 
     if (this.clickMarker.visible) {
-      this.clickMarker.scale.setScalar(1 + Math.sin(t * 8) * 0.16);
+      this.clickMarker.scale.setScalar(1 + Math.sin(t * 8) * 0.15);
     }
 
-    // 6. Cozy, grounded 3/4 Follow Camera (Animal Crossing / Link's Awakening vibe!)
+    // Cozy 3/4 Follow Camera
     if (this.isPreviewMode) {
-      // Calm gentle scenic sway looking over Central Plaza, Matcha Café, and Sky Library
-      const sway = Math.sin(t * 0.22) * 0.32;
-      const dist = 21;
-      this.camera.position.set(Math.sin(sway) * dist, 12.2, Math.cos(sway) * dist);
-      this.currentLookAt.set(0, 1.0, -3.5);
+      const sway = Math.sin(t * 0.2) * 0.28;
+      const dist = 20.5;
+      this.camera.position.set(Math.sin(sway) * dist, 11.8, Math.cos(sway) * dist);
+      this.currentLookAt.set(0, 1.0, -3.2);
       this.camera.lookAt(this.currentLookAt);
     } else if (this.isTalkFocus) {
-      // Warm close-up framing when chatting with Guide Hana!
       const hana = HUB_NPCS[0].position;
       const midX = (this.playerPos.x + hana.x) * 0.5;
       const midZ = (this.playerPos.z + hana.z) * 0.5;
-      const desiredX = midX + Math.sin(this.cameraYaw) * 6.5;
-      const desiredY = 4.2;
-      const desiredZ = midZ + Math.cos(this.cameraYaw) * 6.5;
-      this.camera.position.lerp(new THREE.Vector3(desiredX, desiredY, desiredZ), Math.min(1, dt * 6));
+      const desiredX = midX + Math.sin(this.cameraYaw) * 6.4;
+      const desiredZ = midZ + Math.cos(this.cameraYaw) * 6.4;
+      this.camera.position.lerp(new THREE.Vector3(desiredX, 4.1, desiredZ), Math.min(1, dt * 6));
       this.currentLookAt.lerp(new THREE.Vector3(midX, 1.25, midZ), Math.min(1, dt * 7));
       this.camera.lookAt(this.currentLookAt);
     } else {
       const dist = 13.4 * this.cameraZoom;
       const height = 9.0 * this.cameraZoom;
       const desiredX = this.playerPos.x + Math.sin(this.cameraYaw) * dist;
-      const desiredY = height;
       const desiredZ = this.playerPos.z + Math.cos(this.cameraYaw) * dist;
 
       this.camera.position.x += (desiredX - this.camera.position.x) * Math.min(1, dt * 7);
-      this.camera.position.y += (desiredY - this.camera.position.y) * Math.min(1, dt * 7);
+      this.camera.position.y += (height - this.camera.position.y) * Math.min(1, dt * 7);
       this.camera.position.z += (desiredZ - this.camera.position.z) * Math.min(1, dt * 7);
 
       const targetLook = new THREE.Vector3(this.playerPos.x, 1.15, this.playerPos.z);
@@ -1583,7 +1666,8 @@ export class SkyWorld {
   }
 
   dispose() {
-    cancelAnimationFrame(this._rafId);
+    this._stopLoop();
+    document.removeEventListener('visibilitychange', this._onVisibilityChange);
     window.removeEventListener('resize', this._onResize);
     window.removeEventListener('keydown', this._onKeyDown);
     window.removeEventListener('keyup', this._onKeyUp);
