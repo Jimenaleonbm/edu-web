@@ -12,6 +12,7 @@ import {
   getIslandStars,
   getNextObjective,
   getTotalStars,
+  getTownGrowthStage,
   isIslandUnlocked,
   loadState,
   markLessonStudied,
@@ -23,7 +24,7 @@ import {
 } from './engine/gameState.js';
 import { escapeHtml, formatJapaneseHtml } from './engine/japaneseFormatter.js';
 import { audioEngine } from './engine/audioEngine.js';
-import { SkyWorld } from './world/SkyWorld.js';
+import { IsoTownWorld } from './world/IsoTownWorld.js';
 import { SceneController } from './ui/SceneController.js';
 import { LibraryController } from './ui/LibraryController.js';
 
@@ -32,6 +33,7 @@ let currentIslandId = 'plaza';
 let nearbyNpcId = null;
 let guideOpen = false;
 let pendingCelebrateIslands = [];
+let pendingTownGrowthStage = null;
 let transitioning = false;
 
 const worldCanvasEl = document.getElementById('world-canvas');
@@ -54,7 +56,9 @@ const hudIslandBadge = document.getElementById('hud-island-badge');
 const hudIslandIcon = document.getElementById('hud-island-icon');
 const hudIslandName = document.getElementById('hud-island-name');
 const fastTravelPopoverEl = document.getElementById('fast-travel-popover');
+const hudStarCounter = document.getElementById('hud-star-counter');
 const hudStarCount = document.getElementById('hud-star-count');
+const hudTownLevel = document.getElementById('hud-town-level');
 const btnNextObjective = document.getElementById('btn-next-objective');
 const nextObjectiveLabel = document.getElementById('next-objective-label');
 
@@ -79,7 +83,7 @@ function showToast(message, variant = 'default') {
   el.className = `toast ${variant}`;
   el.textContent = message;
   toastContainerEl.appendChild(el);
-  setTimeout(() => el.remove(), 3400);
+  setTimeout(() => el.remove(), 3800);
 }
 
 function closePopovers() {
@@ -116,10 +120,15 @@ const islandScene = new SceneController(islandSceneEl, {
     renderHud();
   },
   onComplete: ({ scenarioId, mistakes, hintsUsed, phraseIds }) => {
+    const prevStage = getTownGrowthStage(state);
     const res = recordScenarioCompletion(state, { scenarioId, mistakes, hintsUsed, phraseIds });
     persist(res.state);
     if (res.newlyUnlockedIslands.length > 0) {
       pendingCelebrateIslands.push(...res.newlyUnlockedIslands.map((i) => i.id));
+    }
+    const nextStage = getTownGrowthStage(res.state);
+    if (nextStage.level > prevStage.level) {
+      pendingTownGrowthStage = nextStage;
     }
     renderHud();
     return res;
@@ -130,19 +139,28 @@ const islandScene = new SceneController(islandSceneEl, {
       if (islandId) world.returnFromIsland(islandId);
       const celebrate = [...pendingCelebrateIslands];
       pendingCelebrateIslands = [];
+      const grownStage = pendingTownGrowthStage;
+      pendingTownGrowthStage = null;
       const objective = getNextObjective(state);
       world.syncProgress(state, objective, celebrate);
-      // Resume 3D rendering only now that we're back in the hub!
+      // Resume 2D isometric town canvas only now that we're back on the map
       world.setPaused(false);
       world.setInputEnabled(true);
       renderHud();
       updateInteractPrompt();
 
-      if (celebrate.length > 0) {
+      if (grownStage || celebrate.length > 0) {
         audioEngine.playStarUnlock(state.sfxEnabled);
+      }
+      if (grownStage) {
+        showToast(
+          `🏡 Town Lv. ${grownStage.level}: ${grownStage.name}! ${grownStage.summary}`,
+          'celebration'
+        );
+      } else if (celebrate.length > 0) {
         celebrate.forEach((id) => {
           const isl = ISLAND_BY_ID[id];
-          if (isl) showToast(`★ Star Gate Unlocked! ${isl.name} bridge is now open!`, 'celebration');
+          if (isl) showToast(`★ ${isl.name} is now open in your town!`, 'celebration');
         });
       }
     });
@@ -182,8 +200,8 @@ const library = new LibraryController(libraryModalEl, libraryContentEl, {
   },
 });
 
-// 3D Hub Bootstrap
-world = new SkyWorld(worldCanvasEl, {
+// 2.5D Isometric Illustrated Town Bootstrap (zero WebGL, ice-cold laptop!)
+world = new IsoTownWorld(worldCanvasEl, {
   onIslandChange: (islandId) => {
     currentIslandId = islandId;
     renderHud();
@@ -200,7 +218,7 @@ world = new SkyWorld(worldCanvasEl, {
     audioEngine.playBlocked(state.sfxEnabled);
     const need = Math.max(0, island.requiredStars - getTotalStars(state));
     showToast(
-      `🔒 ${island.name} needs ★ ${island.requiredStars} (${need} more ${need === 1 ? 'Star' : 'Stars'})`
+      `🔒 ${island.name} builds at ★ ${island.requiredStars} (${need} more ${need === 1 ? 'Star' : 'Stars'})`
     );
   },
   onPlayerStep: () => audioEngine.playStep(state.sfxEnabled),
@@ -221,7 +239,7 @@ function enterIslandScene(islandId) {
 
   withFadeTransition(() => {
     hudEl.classList.add('hidden');
-    // Pause 3D WebGL loop completely (0% GPU usage while inside scenes/Library!)
+    // Pause 2D town canvas loop completely while inside illustrated scenes or Library
     world.setPaused(true);
     if (island.type === 'library') {
       const startTab = (state.archivedPhraseIds || []).length > 0 ? 'archive' : 'study';
@@ -250,7 +268,7 @@ function openGuideHana() {
         <img src="${hana.portrait}" alt="Hana" class="portrait-art" />
       </div>
       <div style="flex:1;min-width:0;">
-        <div class="scene-speaker-chip" style="color:${hana.appearance.outfit}">Hana • Sky Guide</div>
+        <div class="scene-speaker-chip" style="color:${hana.appearance.outfit}">Hana • Town Guide</div>
         ${formatJapaneseHtml(tip.jp, state.scriptMode)}
         <div class="en-translation">${escapeHtml(tip.jp.en)}</div>
       </div>
@@ -292,9 +310,16 @@ function renderWelcome() {
 
 function renderHud() {
   const island = ISLAND_BY_ID[currentIslandId] || ISLAND_BY_ID.plaza;
+  const stage = getTownGrowthStage(state);
   hudIslandIcon.textContent = island.icon;
   hudIslandName.textContent = island.name;
   hudStarCount.textContent = String(getTotalStars(state));
+  if (hudTownLevel) {
+    hudTownLevel.textContent = `Lv. ${stage.level}`;
+  }
+  if (hudStarCounter) {
+    hudStarCounter.title = `Town Lv. ${stage.level}: ${stage.name} — ${stage.summary}`;
+  }
 
   const archivedCount = (state.archivedPhraseIds || []).length;
   hudArchiveCount.textContent = String(archivedCount);
@@ -473,7 +498,7 @@ btnEcoMode.addEventListener('click', () => {
   persist({ ...state, ecoMode: nextEco });
   world.setEcoMode(nextEco);
   renderHud();
-  showToast(nextEco ? '🍃 Eco Mode On — cooler, quieter 30fps rendering' : 'Eco Mode Off — balanced cel-shaded 3D');
+  showToast(nextEco ? '🍃 Eco Mode On — ultra-lightweight 2D canvas' : 'Eco Mode Off — full 60fps illustrated town');
 });
 
 btnResetProgress.addEventListener('click', () => {

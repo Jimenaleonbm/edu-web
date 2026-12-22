@@ -302,7 +302,7 @@ export class SceneController {
         <header class="scene-topbar">
           <div class="scene-topbar-left">
             <button type="button" class="scene-back-btn" data-scene-action="exit" id="btn-scene-back">
-              ← Sky Hub
+              ← Town Map
             </button>
             <div class="scene-title-pill">
               <span>${island.icon}</span>
@@ -507,7 +507,7 @@ export class SceneController {
               ? `
             <div class="feedback-footer">
               <span class="archived-tag">
-                ${fb.archivedCount > 0 ? `📖 Saved to Sky Library Archive` : '✓ Great reply'}
+                ${fb.archivedCount > 0 ? `📖 Saved to Hillside Library Archive` : '✓ Great reply'}
               </span>
               <button type="button" class="primary-btn" data-scene-action="next-turn" id="btn-scene-next">
                 ${isLast ? 'Finish & Claim ★' : 'Next →'}
@@ -540,9 +540,9 @@ export class SceneController {
       .map(
         (isl) => `
           <div class="gate-unlock-banner">
-            <strong>✨ New Bridge Unlocked: ${escapeHtml(isl.name)}!</strong>
+            <strong>🏡 Town Grew! ${escapeHtml(isl.name)} Built!</strong>
             <div style="font-size:0.84rem;color:var(--ink-secondary);margin-top:2px;">
-              Return to the Sky Hub to watch the ★ ${isl.requiredStars} Star Gate open!
+              Return to the Town Map to explore the newly built ★ ${isl.requiredStars} street!
             </div>
           </div>
         `
@@ -558,13 +558,13 @@ export class SceneController {
         <h2 class="summary-title">${escapeHtml(scenario.title)} Complete!</h2>
         <p class="summary-sub">
           Earned <strong>${summary.starsEarned} / ${maxStars} ★</strong>
-          ${this.session.collectedPhraseIds.size > 0 ? `• ${this.session.collectedPhraseIds.size} phrases saved to Sky Library!` : ''}
+          ${this.session.collectedPhraseIds.size > 0 ? `• ${this.session.collectedPhraseIds.size} phrases saved to Hillside Library!` : ''}
         </p>
         ${gateBanners}
         <div class="summary-actions">
           <button type="button" class="secondary-btn" data-scene-mode="${otherMode}">${otherLabel}</button>
           <button type="button" class="primary-btn" data-scene-action="exit" id="btn-summary-return">
-            Return to Sky Hub →
+            Return to Town →
           </button>
         </div>
       </div>

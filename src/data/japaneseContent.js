@@ -251,7 +251,7 @@ export function getGuideHanaMessage(totalStars) {
           { text: '行', rt: 'い' },
           { text: 'きましょう！' },
         ],
-        en: 'Hello! Cross the West bridge to learn your first 3 Japanese phrases at Matcha Café—no prior Japanese needed!',
+        en: 'Hello! Cross the canal footbridge to Matcha Café to learn your first 3 Japanese phrases—and earn Stars to grow our town!',
       },
       ctaLabel: 'Walk to Matcha Café →',
       ctaIslandId: 'cafe',
@@ -260,11 +260,11 @@ export function getGuideHanaMessage(totalStars) {
   if (totalStars < 2) {
     return {
       jp: {
-        romaji: 'Nice job! 1 more ★ opens Local Market!',
+        romaji: 'Nice job! 1 more ★ grows Shotengai Market!',
         kana: 'すごい！ あと ほし ひとつ で しょうてんがい！',
         kanji: 'すごい！あと星一つで商店街！',
         furigana: [{ text: 'すごい！あと' }, { text: '星一つ', rt: 'ほしひとつ' }, { text: 'で' }, { text: '商店街', rt: 'しょうてんがい' }, { text: '！' }],
-        en: 'Earn 1 more Star at Matcha Café (try the Quick Bonus Drill) to open the East bridge!',
+        en: 'Earn 1 more Star at Matcha Café (try the Quick Bonus Drill) to build Shotengai Market on the East street!',
       },
       ctaLabel: 'Back to Matcha Café →',
       ctaIslandId: 'cafe',
@@ -273,38 +273,38 @@ export function getGuideHanaMessage(totalStars) {
   if (totalStars < 4) {
     return {
       jp: {
-        romaji: 'Local Market is open! Head East!',
+        romaji: 'Shotengai Market is open! Head East!',
         kana: 'しょうてんがい が ひらきました！ ひがしへ！',
         kanji: '商店街が開きました！東へ！',
         furigana: [{ text: '商店街', rt: 'しょうてんがい' }, { text: 'が' }, { text: '開', rt: 'ひら' }, { text: 'きました！' }, { text: '東', rt: 'ひがし' }, { text: 'へ！' }],
-        en: 'The East bridge is open! Meet Taro at Local Market and collect ★ 4 total to unlock Sky Station.',
+        en: 'Our town grew! Meet Taro on Shotengai Market street and collect ★ 4 total to open Enoden Station & the tram!',
       },
-      ctaLabel: 'Walk to Local Market →',
+      ctaLabel: 'Walk to Shotengai Market →',
       ctaIslandId: 'market',
     };
   }
   if (totalStars < 12) {
     return {
       jp: {
-        romaji: 'Sky Station is open! Head South!',
-        kana: 'そらえき も ひらきました！ みなみへ！',
-        kanji: '空駅も開きました！南へ！',
-        furigana: [{ text: '空駅', rt: 'そらえき' }, { text: 'も' }, { text: '開', rt: 'ひら' }, { text: 'きました！' }, { text: '南', rt: 'みなみ' }, { text: 'へ！' }],
-        en: 'All bridges are open! Visit Attendant Sato at Sky Station to learn travel & direction words.',
+        romaji: 'Enoden Station is open! Head South!',
+        kana: 'えき も ひらきました！ みなみへ！',
+        kanji: '駅も開きました！南へ！',
+        furigana: [{ text: '駅', rt: 'えき' }, { text: 'も' }, { text: '開', rt: 'ひら' }, { text: 'きました！' }, { text: '南', rt: 'みなみ' }, { text: 'へ！' }],
+        en: 'The green tram is running! Visit Attendant Sato at Enoden Station, and keep earning Stars to unlock townhouses & festival lanterns.',
       },
-      ctaLabel: 'Walk to Sky Station →',
+      ctaLabel: 'Walk to Enoden Station →',
       ctaIslandId: 'station',
     };
   }
   return {
     jp: {
-      romaji: 'Omedetou! All 12 ★ collected!',
+      romaji: 'Omedetou! Matsuri Festival City!',
       kana: 'おめでとう！ ほしを ぜんぶ あつめました！',
       kanji: 'おめでとう！星を全部集めました！',
       furigana: [{ text: 'おめでとう！' }, { text: '星', rt: 'ほし' }, { text: 'を' }, { text: '全部集', rt: 'ぜんぶあつ' }, { text: 'めました！' }],
-      en: 'Congratulations! You earned every Star—review all your phrases anytime in the Sky Library!',
+      en: 'Congratulations! Your town reached Festival City—review all your phrases anytime at Hillside Library!',
     },
-    ctaLabel: 'Visit Sky Library →',
+    ctaLabel: 'Visit Hillside Library →',
     ctaIslandId: 'library',
   };
 }

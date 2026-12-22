@@ -64,11 +64,11 @@ export class LibraryController {
         <div class="library-hero-scrim"></div>
         <div class="library-hero-content">
           <div>
-            <h2>📚 Sky Library &amp; Learning Archive</h2>
+            <h2>📚 Hillside Library &amp; Learning Archive</h2>
             <p>Study core Japanese patterns, tap Kana to hear pronunciation, and review archived phrases.</p>
           </div>
           <button type="button" class="scene-back-btn" data-lib-action="close" id="btn-close-library">
-            ← Sky Hub
+            ← Town Map
           </button>
         </div>
       </div>

@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>KotoSky — 3D Floating Archipelago for Japanese Practice</title>
+    <title>KotoSky — 2.5D Illustrated Japanese Town for Beginner Practice</title>
     <link
       rel="icon"
       type="image/svg+xml"
@@ -11,7 +11,7 @@
     />
     <meta
       name="description"
-      content="Explore a cozy 3D floating sky-archipelago to practice everyday Japanese across Matcha Café, Local Market, Sky Station, and Sky Library."
+      content="Explore a growing 2.5D illustrated Japanese mini-town to practice beginner Japanese across Matcha Café, Shotengai Market, Enoden Station, and Hillside Library."
     />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -22,8 +22,8 @@
   </head>
   <body>
     <div id="app">
-      <!-- 3D Hub World Canvas -->
-      <main id="world-canvas" aria-label="KotoSky 3D floating sky hub"></main>
+      <!-- 2.5D Illustrated Isometric Town Canvas -->
+      <main id="world-canvas" aria-label="KotoSky 2.5D illustrated Japanese town"></main>
 
       <!-- Minimal Top HUD (zero bottom bar clutter) -->
       <header id="hud" class="hud hidden" aria-label="Game status and navigation">
@@ -31,16 +31,17 @@
           <div class="popover-anchor">
             <button type="button" class="hud-pill island-pill clickable" id="hud-island-badge" aria-expanded="false">
               <span class="island-icon" id="hud-island-icon">⛩️</span>
-              <span class="island-name" id="hud-island-name">Central Plaza</span>
+              <span class="island-name" id="hud-island-name">Central Square</span>
               <span class="chevron" aria-hidden="true">▾</span>
             </button>
-            <div id="fast-travel-popover" class="popover-panel hidden" role="menu" aria-label="Fast travel to islands"></div>
+            <div id="fast-travel-popover" class="popover-panel hidden" role="menu" aria-label="Fast travel to town districts"></div>
           </div>
 
-          <div class="hud-pill star-pill" id="hud-star-counter" title="Collect Stars to unlock new island bridges">
+          <div class="hud-pill star-pill" id="hud-star-counter" title="Collect Stars to grow your Japanese town">
             <span class="star-glyph" aria-hidden="true">★</span>
             <span id="hud-star-count">0</span>
             <span class="star-total">/ 12</span>
+            <span class="town-lv-chip" id="hud-town-level">Lv. 1</span>
           </div>
 
           <button type="button" id="btn-next-objective" class="hud-btn next-step-pill" title="Click to walk straight to your next goal">
@@ -87,7 +88,7 @@
               </div>
 
               <div class="menu-section menu-footer-note">
-                <p>Click to walk • Drag mouse to rotate camera • <kbd>R</kbd> to recenter</p>
+                <p>Click to walk • Drag to pan • Scroll to zoom • <kbd>R</kbd> to recenter</p>
                 <button type="button" id="btn-reset-progress" class="danger-btn full">Reset Progress</button>
               </div>
             </div>
@@ -99,7 +100,7 @@
       <div id="interact-prompt" class="interact-prompt hidden" role="status" aria-live="polite">
         <button type="button" id="btn-interact-now" class="interact-btn">
           <span class="key-cap">E</span>
-          <span id="interact-label">Talk to Hana</span>
+          <span id="interact-label">Ask Hana for Directions</span>
         </button>
       </div>
 
@@ -112,29 +113,29 @@
       <!-- Ultra-Clean 1-Click Start Overlay -->
       <section id="welcome-overlay" class="modal-backdrop welcome-backdrop" aria-labelledby="welcome-title">
         <div class="welcome-card minimal">
-          <p class="welcome-eyebrow">コトスカイ • JAPANESE SKY WORLD</p>
+          <p class="welcome-eyebrow">コトスカイ • LIVING JAPANESE MINI-TOWN</p>
           <h1 id="welcome-title">KotoSky</h1>
           <p class="welcome-subtitle">
-            Walk across floating islands, practice real Japanese conversations, and collect Stars to open new bridges.
+            Stroll a sunlit Japanese canal town, practice beginner Japanese conversations, and collect Stars to watch your city grow!
           </p>
           <button type="button" id="btn-start-adventure" class="primary-btn large">
             Play
           </button>
           <p class="controls-hint subtle">
-            Click to walk • Drag to rotate camera • Or press <span style="white-space:nowrap;"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span>
+            Click anywhere to walk • Scroll to zoom • Or press <span style="white-space:nowrap;"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span>
           </p>
         </div>
       </section>
 
-      <!-- Dedicated Full-Screen Illustrated Island Scenario View -->
-      <section id="island-scene" class="island-scene hidden" aria-label="Island Japanese Practice Scene"></section>
+      <!-- Dedicated Full-Screen Illustrated District Scenario View -->
+      <section id="island-scene" class="island-scene hidden" aria-label="Japanese Practice Scene"></section>
 
-      <!-- Sky Library & Learning Archive Screen -->
-      <section id="library-modal" class="modal-backdrop library-backdrop hidden" aria-label="Sky Library and Learning Archive">
+      <!-- Hillside Library & Learning Archive Screen -->
+      <section id="library-modal" class="modal-backdrop library-backdrop hidden" aria-label="Hillside Library and Learning Archive">
         <div class="library-card" id="library-content"></div>
       </section>
 
-      <!-- Smooth Mario 64-style Portal Fade Overlay -->
+      <!-- Smooth Portal Fade Overlay -->
       <div id="scene-fade" class="scene-fade" aria-hidden="true"></div>
     </div>
 

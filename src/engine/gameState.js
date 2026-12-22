@@ -4,6 +4,7 @@ import {
   SCENARIO_ENTRIES,
   SCENARIO_ENTRY_BY_ID,
   TOTAL_COLLECTABLE_STARS,
+  TOWN_GROWTH_STAGES,
 } from '../data/worldConfig.js';
 import { SCRIPT_MODES } from './japaneseFormatter.js';
 
@@ -43,6 +44,15 @@ export function getTotalStars(state) {
     const cap = entry ? entry.maxStars : 3;
     return sum + Math.min(cap, Math.max(0, res?.stars || 0));
   }, 0);
+}
+
+export function getTownGrowthStage(state) {
+  const stars = getTotalStars(state);
+  let active = TOWN_GROWTH_STAGES[0];
+  for (const stage of TOWN_GROWTH_STAGES) {
+    if (stars >= stage.minStars) active = stage;
+  }
+  return active;
 }
 
 export function getIslandStars(islandId, state) {
@@ -85,7 +95,7 @@ export function getNextObjective(state) {
   if (cafeMainStars === 0) {
     return {
       label: 'Enter Matcha Café',
-      detail: 'Walk across the West bridge to order your first drink',
+      detail: 'Cross the canal footbridge to order your first drink',
       targetIslandId: 'cafe',
       targetPos: ISLAND_BY_ID.cafe.portalPos,
     };
@@ -94,7 +104,7 @@ export function getNextObjective(state) {
   if (totalStars < ISLAND_BY_ID.market.requiredStars) {
     return {
       label: 'Earn 1 more ★ at Matcha Café',
-      detail: 'Try the Bonus Pastry Drill to open Local Market',
+      detail: 'Try the Bonus Pastry Drill to build Shotengai Market',
       targetIslandId: 'cafe',
       targetPos: ISLAND_BY_ID.cafe.portalPos,
     };
@@ -102,8 +112,8 @@ export function getNextObjective(state) {
 
   if (marketMainStars === 0) {
     return {
-      label: 'Enter Local Market',
-      detail: 'The East bridge Star Gate is open!',
+      label: 'Enter Shotengai Market',
+      detail: 'Your town grew — Market Street is open!',
       targetIslandId: 'market',
       targetPos: ISLAND_BY_ID.market.portalPos,
     };
@@ -111,7 +121,7 @@ export function getNextObjective(state) {
 
   if (totalStars < ISLAND_BY_ID.station.requiredStars) {
     return {
-      label: `Reach ★ ${ISLAND_BY_ID.station.requiredStars} for Sky Station`,
+      label: `Reach ★ ${ISLAND_BY_ID.station.requiredStars} for Enoden Station`,
       detail: 'Practice a Bonus Drill at Café or Market',
       targetIslandId: 'market',
       targetPos: ISLAND_BY_ID.market.portalPos,
@@ -120,8 +130,8 @@ export function getNextObjective(state) {
 
   if (stationMainStars === 0) {
     return {
-      label: 'Enter Sky Station',
-      detail: 'The South bridge Star Gate is open!',
+      label: 'Enter Enoden Station',
+      detail: 'South Rail Avenue & the green tram are open!',
       targetIslandId: 'station',
       targetPos: ISLAND_BY_ID.station.portalPos,
     };
@@ -144,7 +154,7 @@ export function getNextObjective(state) {
   }
 
   return {
-    label: 'Review in Sky Library',
+    label: 'Review in Hillside Library',
     detail: `All ${TOTAL_COLLECTABLE_STARS} ★ earned — test yourself with Flashcards!`,
     targetIslandId: 'library',
     targetPos: ISLAND_BY_ID.library.portalPos,

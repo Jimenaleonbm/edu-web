@@ -21,6 +21,7 @@ import {
   getIslandStars,
   getNextObjective,
   getTotalStars,
+  getTownGrowthStage,
   isIslandUnlocked,
   loadState,
   markLessonStudied,
@@ -37,11 +38,11 @@ import {
   getSpeechText,
 } from '../src/engine/japaneseFormatter.js';
 import {
-  detectCurrentIsland,
+  detectCurrentDistrict,
   detectEnteredPortal,
   evaluateWalkable,
   resolveMovement,
-} from '../src/world/walkableBounds.js';
+} from '../src/world/townBounds.js';
 
 function createMemoryStorage() {
   const store = new Map();
@@ -175,22 +176,59 @@ describe('Romaji-first beginner formatter & sentence builder', () => {
   });
 });
 
-describe('Walkable bounds, Star Gates & Mario 64 portals', () => {
-  it('blocks locked Star Gates and detects portal entry on unlocked satellite islands', () => {
+describe('Growing Japanese Town stages (5 Star-driven tiers)', () => {
+  it('advances town growth level smoothly at 0, 2, 4, 7, and 10 Stars', () => {
+    const stateWithStars = (stars) => {
+      const scenarioResults = {};
+      let rem = stars;
+      for (const [id, cap] of [
+        ['cafe_main', 3],
+        ['cafe_side', 1],
+        ['market_main', 3],
+        ['market_side', 1],
+        ['station_main', 3],
+        ['station_side', 1],
+      ]) {
+        if (rem <= 0) break;
+        const take = Math.min(cap, rem);
+        scenarioResults[id] = { stars: take };
+        rem -= take;
+      }
+      return { ...createInitialState(), scenarioResults };
+    };
+    expect(getTownGrowthStage(stateWithStars(0)).level).toBe(1);
+    expect(getTownGrowthStage(stateWithStars(1)).level).toBe(1);
+    expect(getTownGrowthStage(stateWithStars(2)).level).toBe(2);
+    expect(getTownGrowthStage(stateWithStars(4)).level).toBe(3);
+    expect(getTownGrowthStage(stateWithStars(7)).level).toBe(4);
+    expect(getTownGrowthStage(stateWithStars(10)).level).toBe(5);
+    expect(getTownGrowthStage(stateWithStars(12)).name).toBe('Matsuri Festival City');
+  });
+});
+
+describe('Isometric street bounds, Star Gates & shop entrances', () => {
+  it('blocks locked Shotengai/Station gates and detects entrance mats on unlocked streets', () => {
     const initialUnlocked = new Set(['plaza', 'library', 'cafe']);
-    expect(detectEnteredPortal(-18.8, 0, initialUnlocked)).toBe('cafe');
-    expect(detectEnteredPortal(0, -18.8, initialUnlocked)).toBe('library');
-    expect(detectEnteredPortal(-13.6, 0, initialUnlocked)).toBeNull();
-    expect(detectEnteredPortal(18.8, 0, initialUnlocked)).toBeNull();
+    expect(detectEnteredPortal(-4.6, 0, initialUnlocked)).toBe('cafe');
+    expect(detectEnteredPortal(0, -4.4, initialUnlocked)).toBe('library');
+    expect(detectEnteredPortal(-3.0, 0, initialUnlocked)).toBeNull();
+    expect(detectEnteredPortal(4.6, 0, initialUnlocked)).toBeNull();
 
-    const blocked = resolveMovement(9.6, 0, 11.2, 0, initialUnlocked);
-    expect(blocked.moved).toBe(false);
-    expect(blocked.blockedByIslandId).toBe('market');
+    const blockedMarket = resolveMovement(2.2, 0, 2.7, 0, initialUnlocked);
+    expect(blockedMarket.moved).toBe(false);
+    expect(blockedMarket.blockedByIslandId).toBe('market');
 
-    const afterUnlock = new Set(['plaza', 'library', 'cafe', 'market']);
-    expect(evaluateWalkable(12, 0, afterUnlock).walkable).toBe(true);
-    expect(detectEnteredPortal(18.8, 0, afterUnlock)).toBe('market');
-    expect(detectCurrentIsland(24, 0)).toBe('market');
+    const blockedStation = resolveMovement(0, 2.2, 0, 2.7, initialUnlocked);
+    expect(blockedStation.moved).toBe(false);
+    expect(blockedStation.blockedByIslandId).toBe('station');
+
+    const afterUnlock = new Set(['plaza', 'library', 'cafe', 'market', 'station']);
+    expect(evaluateWalkable(3.4, 0, afterUnlock).walkable).toBe(true);
+    expect(detectEnteredPortal(4.6, 0, afterUnlock)).toBe('market');
+    expect(detectEnteredPortal(0, 4.4, afterUnlock)).toBe('station');
+    expect(detectCurrentDistrict(4.2, 0)).toBe('market');
+    expect(detectCurrentDistrict(0, 4.2)).toBe('station');
+    expect(detectCurrentDistrict(0, 0)).toBe('plaza');
   });
 });
 
