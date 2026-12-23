@@ -44,11 +44,14 @@ body,
   padding: 0;
   width: 100%;
   height: 100%;
+  height: 100dvh;
   overflow: hidden;
+  overscroll-behavior: none;
   font-family: var(--font-ui);
   color: var(--ink-primary);
-  background: #c6d196;
+  background: #5bb9f5;
   -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
 }
 
 #world-canvas {
@@ -57,6 +60,9 @@ body,
   width: 100%;
   height: 100%;
   cursor: pointer;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 #world-canvas:active {
@@ -67,6 +73,7 @@ body,
   display: block;
   width: 100%;
   height: 100%;
+  touch-action: none;
 }
 
 .hidden {
@@ -2214,17 +2221,246 @@ kbd {
 }
 
 @media (max-width: 720px) {
+  .hud {
+    top: calc(10px + env(safe-area-inset-top, 0px));
+    left: 10px;
+    right: 10px;
+    gap: 6px;
+    align-items: flex-start;
+  }
+
+  .hud-top-left,
+  .hud-top-right {
+    gap: 6px;
+  }
+
+  .hud-pill,
+  .hud-btn {
+    font-size: 0.78rem;
+  }
+
+  .island-pill {
+    padding: 7px 10px;
+    gap: 5px;
+  }
+
+  .star-pill {
+    padding: 6px 9px;
+    font-size: 0.8rem;
+  }
+
+  .hud-btn {
+    padding: 7px 10px;
+    gap: 5px;
+  }
+
+  .next-step-pill {
+    max-width: calc(100vw - 24px);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .club-dock {
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    padding: 6px 8px;
+    gap: 5px;
+    max-width: calc(100vw - 16px);
+  }
+
+  .dock-divider {
+    height: 22px;
+  }
+
+  .dock-btn {
+    padding: 7px 10px;
+    font-size: 0.8rem;
+    min-height: 40px;
+  }
+
+  .dock-emote-btn {
+    width: 36px;
+    height: 36px;
+    font-size: 1.05rem;
+  }
+
+  .phrase-popover {
+    position: fixed;
+    left: 50%;
+    bottom: calc(74px + env(safe-area-inset-bottom, 0px));
+    transform: translateX(-50%);
+    width: min(320px, calc(100vw - 24px));
+    min-width: 0;
+  }
+
+  .menu-panel {
+    width: min(296px, calc(100vw - 20px));
+  }
+
+  /* Mobile Illustrated Town Map: scenic header + crisp 2-column tappable destination grid (zero overlap!) */
+  .club-modal-backdrop {
+    padding: 12px;
+  }
+
+  .club-modal-card {
+    padding: 14px;
+    border-radius: 20px;
+    max-height: 90dvh;
+  }
+
+  .club-modal-header h2 {
+    font-size: 1.1rem;
+  }
+
+  .illustrated-map-canvas {
+    height: auto;
+    padding: 12px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    background: linear-gradient(180deg, #9be084 0%, #b8e896 58%, #f8e2b2 76%, #56c3e0 100%);
+  }
+
+  .map-bg-hills,
+  .map-bg-canal,
+  .map-bg-sea,
+  .map-roads-h,
+  .map-roads-v {
+    display: none;
+  }
+
+  .map-pin {
+    position: static;
+    transform: none;
+    width: 100%;
+    padding: 9px 10px;
+    min-height: 54px;
+  }
+
+  .map-pin:hover {
+    transform: translateY(-1px);
+  }
+
+  /* Mobile Wardrobe Player Card */
   .wardrobe-layout {
     grid-template-columns: 1fr;
+    gap: 12px;
   }
+
+  .player-card-stage {
+    padding: 10px;
+    gap: 6px;
+  }
+
+  #wardrobe-preview-canvas {
+    width: 148px;
+    height: 148px;
+  }
+
+  .wardrobe-items-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .slot-tab {
+    padding: 6px 10px;
+    font-size: 0.76rem;
+  }
+
+  /* Mobile In-Room Conversation Overlay: keeps live room + speech bubble visible above scrollable bottom sheet! */
+  .island-scene.in-room-overlay .scene-layout {
+    padding: calc(8px + env(safe-area-inset-top, 0px)) 10px calc(10px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .island-scene.in-room-overlay .scene-topbar {
+    gap: 6px;
+  }
+
+  .island-scene.in-room-overlay .scene-topbar-left,
+  .island-scene.in-room-overlay .scene-topbar-right {
+    gap: 5px;
+  }
+
+  .island-scene.in-room-overlay .scene-back-btn,
+  .island-scene.in-room-overlay .scene-title-pill,
+  .island-scene.in-room-overlay .mode-pill,
+  .island-scene.in-room-overlay .scene-icon-btn {
+    padding: 6px 9px;
+    font-size: 0.75rem;
+  }
+
+  .island-scene.in-room-overlay .scene-progress-wrap {
+    display: none;
+  }
+
+  .island-scene.in-room-overlay .scene-dialogue-card {
+    padding: 10px 12px 12px;
+    max-height: 52dvh;
+    overflow-y: auto;
+    border-radius: 18px;
+  }
+
   .island-scene.in-room-overlay .choices-list,
   .island-scene.in-room-overlay .warmup-grid {
     grid-template-columns: 1fr;
+    gap: 6px;
   }
-  .club-dock {
-    width: calc(100% - 20px);
+
+  .island-scene.in-room-overlay .choice-btn,
+  .island-scene.in-room-overlay .warmup-tile {
+    min-height: 44px;
+  }
+
+  .in-room-portrait-mini {
+    width: 38px;
+    height: 38px;
+  }
+
+  /* Mobile Guide Hana & Library */
+  .guide-card {
+    bottom: calc(74px + env(safe-area-inset-bottom, 0px));
+    width: calc(100vw - 20px);
+    padding: 12px;
+  }
+
+  .library-card {
+    width: 100%;
+    max-height: 92dvh;
+    border-radius: 18px;
+  }
+
+  .library-hero-content {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .toast-container {
+    top: calc(96px + env(safe-area-inset-top, 0px));
+    width: calc(100vw - 24px);
+  }
+}
+
+@media (max-width: 520px) {
+  .dock-btn span:last-child {
+    display: none;
+  }
+
+  .dock-btn {
+    width: 40px;
+    height: 40px;
+    padding: 0;
     justify-content: center;
-    flex-wrap: wrap;
-    border-radius: 24px;
+    font-size: 1.15rem;
+  }
+
+  .archive-btn > span:nth-child(2),
+  .menu-btn > span:nth-child(2) {
+    display: none;
+  }
+
+  .welcome-card.minimal {
+    padding: 24px 18px;
+    width: calc(100vw - 24px);
   }
 }

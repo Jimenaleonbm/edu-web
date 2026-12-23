@@ -2,7 +2,13 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#5bb9f5" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <title>KotoSky — Club Penguin-Style Japanese Town</title>
     <link
       rel="icon"
@@ -49,7 +55,7 @@
         </div>
 
         <div class="hud-top-right">
-          <button id="btn-open-archive" class="hud-btn archive-btn" type="button">
+          <button id="btn-open-archive" class="hud-btn archive-btn" type="button" aria-label="Open Hillside Library">
             <span>📚</span>
             <span>Library</span>
             <span class="badge-count hidden" id="hud-archive-count">0</span>
@@ -80,7 +86,7 @@
               </div>
 
               <div class="menu-section menu-footer-note">
-                <p>Click anywhere to walk • Hover doors &amp; props • Click NPCs to chat</p>
+                <p>Tap anywhere to walk • Swipe to pan on mobile • Tap doors &amp; NPCs</p>
                 <button type="button" id="btn-reset-progress" class="danger-btn full">Reset Progress</button>
               </div>
             </div>
@@ -90,7 +96,7 @@
 
       <!-- Classic Club Penguin Playful Bottom Toolbar -->
       <nav id="club-dock" class="club-dock hidden" aria-label="Town map, phrases, emotes, and wardrobe">
-        <button type="button" class="dock-btn dock-map-btn" id="btn-dock-map">
+        <button type="button" class="dock-btn dock-map-btn" id="btn-dock-map" aria-label="Open Town Map" title="Town Map">
           <span>🗺️</span>
           <span>Map</span>
         </button>
@@ -98,7 +104,7 @@
         <div class="dock-divider" aria-hidden="true"></div>
 
         <div class="popover-anchor dock-popover-anchor">
-          <button type="button" class="dock-btn dock-chat-btn" id="btn-dock-phrases" aria-expanded="false">
+          <button type="button" class="dock-btn dock-chat-btn" id="btn-dock-phrases" aria-expanded="false" aria-label="Say Japanese phrase" title="Say Japanese">
             <span>💬</span>
             <span>Say JP</span>
           </button>
@@ -109,7 +115,7 @@
 
         <div class="dock-divider" aria-hidden="true"></div>
 
-        <button type="button" class="dock-btn dock-wardrobe-btn" id="btn-dock-wardrobe">
+        <button type="button" class="dock-btn dock-wardrobe-btn" id="btn-dock-wardrobe" aria-label="Open Wardrobe" title="Wardrobe">
           <span>🎒</span>
           <span>Wardrobe</span>
         </button>

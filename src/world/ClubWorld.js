@@ -54,6 +54,10 @@ export class ClubWorld {
     this.clickMarker = null;
     this.hoveredHotspot = null;
     this.pointerStage = { x: 640, y: 360 };
+    this.camStageX = this.playerX;
+    this.panStageX = 0;
+    this.dragState = null;
+    this.inConversation = false;
 
     // Live floating Club Penguin speech bubbles & emotes
     this.playerSpeech = null; // { text, until }
@@ -99,16 +103,34 @@ export class ClubWorld {
   }
 
   /**
-   * Computes crisp responsive cover/fit stage transform so 1280x720 fills any screen cleanly.
+   * Responsive desktop & mobile stage transform:
+   * - Desktop / wide landscape: crisp full-screen 1280x720 cover framing.
+   * - Mobile portrait / narrow screens: airy scaled stage with smooth horizontal camera follow + touch swipe!
    */
   _getStageTransform() {
-    const scaleX = this.width / STAGE_WIDTH;
-    const scaleY = this.height / STAGE_HEIGHT;
-    // Use cover horizontally/vertically with slight bias to keep full doorway visibility
-    const scale = Math.max(scaleX, scaleY);
-    const offsetX = (this.width - STAGE_WIDTH * scale) * 0.5;
-    const offsetY = (this.height - STAGE_HEIGHT * scale) * 0.5;
-    return { scale, offsetX, offsetY };
+    const aspect = this.width / Math.max(1, this.height);
+    if (aspect >= 1.35) {
+      const scale = Math.max(this.width / STAGE_WIDTH, this.height / STAGE_HEIGHT);
+      const offsetX = (this.width - STAGE_WIDTH * scale) * 0.5;
+      const offsetY = (this.height - STAGE_HEIGHT * scale) * 0.5;
+      return { scale, offsetX, offsetY, isPortrait: false };
+    }
+
+    // Mobile portrait / square viewports: keep full room height visible between HUD & dock + pan X!
+    const baseScale = Math.max(this.width / 620, Math.min(this.height / 820, 0.86));
+    const scale = this.inConversation ? Math.min(baseScale, 0.72) : baseScale;
+    const viewStageW = this.width / scale;
+    const halfViewW = viewStageW * 0.5;
+    const targetX = this.inConversation ? 610 : this.camStageX + this.panStageX;
+    const clampedCamX =
+      viewStageW >= STAGE_WIDTH
+        ? STAGE_WIDTH * 0.5
+        : Math.max(halfViewW, Math.min(STAGE_WIDTH - halfViewW, targetX));
+
+    const offsetX = this.width * 0.5 - clampedCamX * scale;
+    // During mobile in-room chat, lift the room into the upper half so both characters sit cleanly above the dialogue sheet!
+    const offsetY = this.inConversation ? 52 : (this.height - STAGE_HEIGHT * scale) * 0.52;
+    return { scale, offsetX, offsetY, isPortrait: true };
   }
 
   _screenToStage(sx, sy) {
@@ -134,6 +156,7 @@ export class ClubWorld {
       if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(code)) {
         this.keys.add(code);
         this.walkTarget = null;
+        this.panStageX = 0;
       }
     };
 
@@ -141,9 +164,28 @@ export class ClubWorld {
 
     this._onPointerMove = (e) => {
       const rect = this.canvas.getBoundingClientRect();
-      const pt = this._screenToStage(e.clientX - rect.left, e.clientY - rect.top);
+      const sx = e.clientX - rect.left;
+      const sy = e.clientY - rect.top;
+
+      // Support smooth horizontal touch/mouse drag panning on narrow/portrait mobile screens
+      if (this.dragState && this.inputEnabled) {
+        const dx = e.clientX - this.dragState.startX;
+        const dy = e.clientY - this.dragState.startY;
+        if (Math.hypot(dx, dy) > 10) {
+          this.dragState.moved = true;
+          const { scale, isPortrait } = this._getStageTransform();
+          if (isPortrait) {
+            const viewStageW = this.width / scale;
+            const maxPan = Math.max(0, (STAGE_WIDTH - viewStageW) * 0.65);
+            this.panStageX = Math.max(-maxPan, Math.min(maxPan, this.dragState.basePanX - dx / scale));
+          }
+        }
+        return;
+      }
+
+      const pt = this._screenToStage(sx, sy);
       this.pointerStage = pt;
-      if (!this.inputEnabled) {
+      if (!this.inputEnabled || e.pointerType === 'touch') {
         this.hoveredHotspot = null;
         this.canvas.style.cursor = 'default';
         return;
@@ -153,9 +195,27 @@ export class ClubWorld {
     };
 
     this._onPointerDown = (e) => {
-      if (!this.inputEnabled || e.button !== 0) return;
+      if (!this.inputEnabled) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      this.dragState = {
+        startX: e.clientX,
+        startY: e.clientY,
+        basePanX: this.panStageX,
+        moved: false,
+        pointerType: e.pointerType,
+      };
+    };
+
+    this._onPointerUp = (e) => {
+      if (!this.dragState) return;
+      const wasDrag = this.dragState.moved;
+      this.dragState = null;
+      if (!this.inputEnabled || wasDrag) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+
       const rect = this.canvas.getBoundingClientRect();
       const pt = this._screenToStage(e.clientX - rect.left, e.clientY - rect.top);
+      this.panStageX = 0;
       const hit = findHoveredHotspot(this.currentRoomId, pt.x, pt.y, this.totalStars);
 
       if (hit) {
@@ -192,7 +252,7 @@ export class ClubWorld {
         }
       }
 
-      // Click anywhere on floor -> walk smoothly to clamped floor spot!
+      // Tap anywhere on floor -> walk smoothly to clamped floor spot!
       const dest = clampToRoomFloor(this.currentRoomId, pt.x, pt.y);
       this.walkTarget = { x: dest.x, y: dest.y, onArrive: null };
       this.clickMarker = { x: dest.x, y: dest.y, until: performance.now() + 750 };
@@ -204,6 +264,7 @@ export class ClubWorld {
     window.addEventListener('keyup', this._onKeyUp);
     this.canvas.addEventListener('pointermove', this._onPointerMove);
     this.canvas.addEventListener('pointerdown', this._onPointerDown);
+    window.addEventListener('pointerup', this._onPointerUp);
   }
 
   _startLoop() {
@@ -255,6 +316,11 @@ export class ClubWorld {
     this.isPreviewMode = Boolean(preview);
   }
 
+  setConversationFocus(active) {
+    this.inConversation = Boolean(active);
+    if (this.inConversation) this.panStageX = 0;
+  }
+
   syncProgress(state, objective = null) {
     this.totalStars = getTotalStars(state);
     this.townLevel = getTownGrowthStage(state).level;
@@ -270,6 +336,8 @@ export class ClubWorld {
     const clamped = clampToRoomFloor(roomId, sp.x, sp.y);
     this.playerX = clamped.x;
     this.playerY = clamped.y;
+    this.camStageX = clamped.x;
+    this.panStageX = 0;
     this.walkTarget = null;
     this.clickMarker = null;
     this.hoveredHotspot = null;
@@ -312,6 +380,7 @@ export class ClubWorld {
     const active =
       this.keys.size > 0 ||
       this.walkTarget !== null ||
+      this.dragState !== null ||
       this.playerEmote !== null ||
       this.propFlash !== null;
     const minMs = this.ecoMode ? (active ? 34 : 62) : active ? 16 : 30;
@@ -397,6 +466,10 @@ export class ClubWorld {
     } else {
       this.walkPhase += dt * 2.5;
     }
+
+    // Smooth horizontal camera follow for portrait mobile screens
+    const targetCamX = this.isPreviewMode ? 640 : this.playerX;
+    this.camStageX += (targetCamX - this.camStageX) * Math.min(1, dt * 7);
   }
 
   _render(now) {
@@ -408,8 +481,36 @@ export class ClubWorld {
 
     ctx.save();
     ctx.scale(this.dpr, this.dpr);
-    ctx.fillStyle = '#5bb9f5';
-    ctx.fillRect(0, 0, this.width, this.height);
+
+    // Seamless top sky / interior ceiling + bottom ground/floor extension on tall portrait phones!
+    const topFill =
+      room.id === 'cafe_interior'
+        ? '#f5e4c4'
+        : room.id === 'market_interior'
+          ? '#fae8cf'
+          : room.id === 'library_interior'
+            ? '#efe3cc'
+            : room.id === 'station_interior'
+              ? '#2f5d8c'
+              : '#5bb9f5';
+    const bottomFill =
+      room.id === 'cafe_interior'
+        ? '#d9a46c'
+        : room.id === 'market_interior'
+          ? '#e2b982'
+          : room.id === 'library_interior'
+            ? '#d49e66'
+            : room.id === 'station_interior'
+              ? '#e3dfd5'
+              : room.id === 'beach_station'
+                ? '#f8e3b2'
+                : '#f7ebd2';
+
+    const splitY = Math.max(0, Math.min(this.height, offsetY + STAGE_HEIGHT * 0.55 * scale));
+    ctx.fillStyle = topFill;
+    ctx.fillRect(0, 0, this.width, splitY + 4);
+    ctx.fillStyle = bottomFill;
+    ctx.fillRect(0, splitY, this.width, this.height - splitY);
 
     ctx.translate(offsetX, offsetY);
     ctx.scale(scale, scale);
@@ -535,5 +636,6 @@ export class ClubWorld {
     window.removeEventListener('keyup', this._onKeyUp);
     this.canvas.removeEventListener('pointermove', this._onPointerMove);
     this.canvas.removeEventListener('pointerdown', this._onPointerDown);
+    window.removeEventListener('pointerup', this._onPointerUp);
   }
 }

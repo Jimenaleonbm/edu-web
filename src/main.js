@@ -169,6 +169,7 @@ const islandScene = new SceneController(islandSceneEl, {
   onExit: () => {
     hudEl.classList.remove('hidden');
     clubDockEl.classList.remove('hidden');
+    world.setConversationFocus(false);
     world.clearConversationBubbles();
     world.syncProgress(state, getNextObjective(state));
     updateInputAvailability();
@@ -317,6 +318,7 @@ function openInRoomConversation(islandId) {
   // Keep ClubWorld running smoothly in the background so characters & bubbles react live!
   hudEl.classList.add('hidden');
   clubDockEl.classList.add('hidden');
+  world.setConversationFocus(true);
   islandScene.openIsland(islandId, 'main');
   updateInputAvailability();
 }
