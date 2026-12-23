@@ -90,35 +90,56 @@ export class ClubWorld {
   }
 
   _handleResize() {
-    const w = this.container.clientWidth || window.innerWidth;
-    const h = this.container.clientHeight || window.innerHeight;
+    const vv = typeof window !== 'undefined' ? window.visualViewport : null;
+    const w = Math.round(this.container.clientWidth || vv?.width || window.innerWidth);
+    const h = Math.round(this.container.clientHeight || vv?.height || window.innerHeight);
     const maxDpr = this.ecoMode ? 1.0 : Math.min(window.devicePixelRatio || 1, 2);
-    this.width = w;
-    this.height = h;
+    this.width = Math.max(1, w);
+    this.height = Math.max(1, h);
     this.dpr = maxDpr;
-    this.canvas.width = Math.floor(w * maxDpr);
-    this.canvas.height = Math.floor(h * maxDpr);
-    this.canvas.style.width = `${w}px`;
-    this.canvas.style.height = `${h}px`;
+    this.canvas.width = Math.floor(this.width * maxDpr);
+    this.canvas.height = Math.floor(this.height * maxDpr);
+    this.canvas.style.width = `${this.width}px`;
+    this.canvas.style.height = `${this.height}px`;
   }
 
   /**
-   * Responsive desktop & mobile stage transform:
-   * - Desktop / wide landscape: crisp full-screen 1280x720 cover framing.
-   * - Mobile portrait / narrow screens: airy scaled stage with smooth horizontal camera follow + touch swipe!
+   * Universal responsive stage transform across Desktop Web, Ultrawide, Mobile Landscape & Mobile Portrait:
+   * - Landscape / Desktop (width > height): fits the full 1280x720 room cleanly without cropping doorways or roofs
+   *   (clubArt extends sky/hills/floors seamlessly across ultrawide wings!).
+   * - Mobile Portrait (width <= height): shows ~620-700 stage units horizontally so the room feels spacious
+   *   and never zoomed-in, with smooth horizontal camera follow + touch swipe panning across the full room!
    */
   _getStageTransform() {
-    const aspect = this.width / Math.max(1, this.height);
-    if (aspect >= 1.35) {
-      const scale = Math.max(this.width / STAGE_WIDTH, this.height / STAGE_HEIGHT);
+    const isPortrait = this.width <= this.height;
+    if (!isPortrait) {
+      const scale = Math.min(this.width / STAGE_WIDTH, this.height / STAGE_HEIGHT);
       const offsetX = (this.width - STAGE_WIDTH * scale) * 0.5;
       const offsetY = (this.height - STAGE_HEIGHT * scale) * 0.5;
-      return { scale, offsetX, offsetY, isPortrait: false };
+      return {
+        scale,
+        offsetX,
+        offsetY,
+        isPortrait: false,
+        canPanLeft: false,
+        canPanRight: false,
+      };
     }
 
-    // Mobile portrait / square viewports: keep full room height visible between HUD & dock + pan X!
-    const baseScale = Math.max(this.width / 620, Math.min(this.height / 820, 0.86));
-    const scale = this.inConversation ? Math.min(baseScale, 0.72) : baseScale;
+    // Mobile portrait: balanced room framing between top HUD and bottom dock!
+    let scale;
+    let offsetY;
+    if (this.inConversation) {
+      // Fit both characters + comic speech bubble cleanly inside the upper 44% above the dialogue sheet
+      scale = Math.max(0.5, Math.min(this.width / 540, (this.height * 0.42) / 360, 0.72));
+      const topBarReserve = Math.min(115, this.height * 0.14);
+      // Place NPC (y=382) & bubble (y~240) right below topBarReserve
+      offsetY = topBarReserve - 165 * scale;
+    } else {
+      scale = Math.max(this.width / 740, Math.min(this.height / 1180, 0.64));
+      offsetY = (this.height - STAGE_HEIGHT * scale) * 0.5;
+    }
+
     const viewStageW = this.width / scale;
     const halfViewW = viewStageW * 0.5;
     const targetX = this.inConversation ? 610 : this.camStageX + this.panStageX;
@@ -128,9 +149,14 @@ export class ClubWorld {
         : Math.max(halfViewW, Math.min(STAGE_WIDTH - halfViewW, targetX));
 
     const offsetX = this.width * 0.5 - clampedCamX * scale;
-    // During mobile in-room chat, lift the room into the upper half so both characters sit cleanly above the dialogue sheet!
-    const offsetY = this.inConversation ? 52 : (this.height - STAGE_HEIGHT * scale) * 0.52;
-    return { scale, offsetX, offsetY, isPortrait: true };
+    return {
+      scale,
+      offsetX,
+      offsetY,
+      isPortrait: true,
+      canPanLeft: !this.inConversation && viewStageW < STAGE_WIDTH && clampedCamX > halfViewW + 24,
+      canPanRight: !this.inConversation && viewStageW < STAGE_WIDTH && clampedCamX < STAGE_WIDTH - halfViewW - 24,
+    };
   }
 
   _screenToStage(sx, sy) {
@@ -143,6 +169,7 @@ export class ClubWorld {
 
   _bindEvents() {
     this._onResize = () => this._handleResize();
+    this._onOrientationChange = () => setTimeout(() => this._handleResize(), 120);
     this._onVisibility = () => {
       this.isTabHidden = document.hidden;
       if (this.isTabHidden) this._stopLoop();
@@ -176,7 +203,7 @@ export class ClubWorld {
           const { scale, isPortrait } = this._getStageTransform();
           if (isPortrait) {
             const viewStageW = this.width / scale;
-            const maxPan = Math.max(0, (STAGE_WIDTH - viewStageW) * 0.65);
+            const maxPan = Math.max(0, (STAGE_WIDTH - viewStageW) * 0.7);
             this.panStageX = Math.max(-maxPan, Math.min(maxPan, this.dragState.basePanX - dx / scale));
           }
         }
@@ -214,7 +241,25 @@ export class ClubWorld {
       if (e.pointerType === 'mouse' && e.button !== 0) return;
 
       const rect = this.canvas.getBoundingClientRect();
-      const pt = this._screenToStage(e.clientX - rect.left, e.clientY - rect.top);
+      const sx = e.clientX - rect.left;
+      const sy = e.clientY - rect.top;
+
+      // Tapping the left/right portrait edge chevrons pans smoothly toward room exits!
+      const transform = this._getStageTransform();
+      if (transform.isPortrait && !this.inConversation && Math.abs(sy - this.height * 0.52) < 36) {
+        const viewStageW = this.width / transform.scale;
+        const maxPan = Math.max(0, (STAGE_WIDTH - viewStageW) * 0.7);
+        if (transform.canPanLeft && sx < 48) {
+          this.panStageX = Math.max(-maxPan, this.panStageX - 280);
+          return;
+        }
+        if (transform.canPanRight && sx > this.width - 48) {
+          this.panStageX = Math.min(maxPan, this.panStageX + 280);
+          return;
+        }
+      }
+
+      const pt = this._screenToStage(sx, sy);
       this.panStageX = 0;
       const hit = findHoveredHotspot(this.currentRoomId, pt.x, pt.y, this.totalStars);
 
@@ -259,6 +304,8 @@ export class ClubWorld {
     };
 
     window.addEventListener('resize', this._onResize);
+    window.addEventListener('orientationchange', this._onOrientationChange);
+    window.visualViewport?.addEventListener('resize', this._onResize);
     document.addEventListener('visibilitychange', this._onVisibility);
     window.addEventListener('keydown', this._onKeyDown);
     window.addEventListener('keyup', this._onKeyUp);
@@ -626,11 +673,38 @@ export class ClubWorld {
     }
 
     ctx.restore();
+
+    // Subtle edge pan arrows on portrait mobile so users immediately see they can swipe/walk left or right!
+    const { canPanLeft, canPanRight } = this._getStageTransform();
+    if (this.inputEnabled && !this.isPreviewMode && (canPanLeft || canPanRight)) {
+      ctx.save();
+      ctx.scale(this.dpr, this.dpr);
+      const midY = this.height * 0.52;
+      const drawEdgeArrow = (cx, sym) => {
+        ctx.fillStyle = 'rgba(255, 252, 244, 0.82)';
+        ctx.strokeStyle = OUTLINE;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(cx, midY, 16, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = OUTLINE;
+        ctx.font = '800 16px "Plus Jakarta Sans", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(sym, cx, midY + 0.5);
+      };
+      if (canPanLeft) drawEdgeArrow(22, '‹');
+      if (canPanRight) drawEdgeArrow(this.width - 22, '›');
+      ctx.restore();
+    }
   }
 
   dispose() {
     this._stopLoop();
     window.removeEventListener('resize', this._onResize);
+    window.removeEventListener('orientationchange', this._onOrientationChange);
+    window.visualViewport?.removeEventListener('resize', this._onResize);
     document.removeEventListener('visibilitychange', this._onVisibility);
     window.removeEventListener('keydown', this._onKeyDown);
     window.removeEventListener('keyup', this._onKeyUp);

@@ -1713,6 +1713,7 @@ kbd {
   align-items: center;
   gap: 6px;
   padding: 8px 14px;
+  white-space: nowrap;
   border-radius: 999px;
   background: linear-gradient(180deg, #fffdf7 0%, #f3e8d2 100%);
   border: 2.5px solid #24293d;
@@ -2222,39 +2223,60 @@ kbd {
 
 @media (max-width: 720px) {
   .hud {
-    top: calc(10px + env(safe-area-inset-top, 0px));
+    top: calc(8px + env(safe-area-inset-top, 0px));
     left: 10px;
     right: 10px;
     gap: 6px;
     align-items: flex-start;
   }
 
-  .hud-top-left,
+  .hud-top-left {
+    gap: 6px;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
   .hud-top-right {
     gap: 6px;
+    flex: 0 0 auto;
+    flex-wrap: nowrap;
   }
 
   .hud-pill,
   .hud-btn {
-    font-size: 0.78rem;
+    font-size: 0.76rem;
   }
 
   .island-pill {
-    padding: 7px 10px;
-    gap: 5px;
+    padding: 6px 9px;
+    gap: 4px;
+    max-width: 150px;
+  }
+
+  .island-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .star-pill {
-    padding: 6px 9px;
-    font-size: 0.8rem;
+    padding: 6px 8px;
+    font-size: 0.78rem;
+    gap: 3px;
+  }
+
+  .town-lv-chip {
+    padding: 1px 6px;
+    font-size: 0.68rem;
   }
 
   .hud-btn {
-    padding: 7px 10px;
-    gap: 5px;
+    padding: 6px 9px;
+    gap: 4px;
   }
 
   .next-step-pill {
+    padding: 6px 11px;
     max-width: calc(100vw - 24px);
     white-space: nowrap;
     overflow: hidden;
@@ -2262,7 +2284,7 @@ kbd {
   }
 
   .club-dock {
-    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(10px + env(safe-area-inset-bottom, 0px));
     padding: 6px 8px;
     gap: 5px;
     max-width: calc(100vw - 16px);
@@ -2275,7 +2297,7 @@ kbd {
   .dock-btn {
     padding: 7px 10px;
     font-size: 0.8rem;
-    min-height: 40px;
+    min-height: 38px;
   }
 
   .dock-emote-btn {
@@ -2287,7 +2309,7 @@ kbd {
   .phrase-popover {
     position: fixed;
     left: 50%;
-    bottom: calc(74px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(70px + env(safe-area-inset-bottom, 0px));
     transform: translateX(-50%);
     width: min(320px, calc(100vw - 24px));
     min-width: 0;
@@ -2297,7 +2319,7 @@ kbd {
     width: min(296px, calc(100vw - 20px));
   }
 
-  /* Mobile Illustrated Town Map: scenic header + crisp 2-column tappable destination grid (zero overlap!) */
+  /* Mobile Illustrated Town Map: crisp 2-column tappable destination grid (zero overlap!) */
   .club-modal-backdrop {
     padding: 12px;
   }
@@ -2309,12 +2331,12 @@ kbd {
   }
 
   .club-modal-header h2 {
-    font-size: 1.1rem;
+    font-size: 1.08rem;
   }
 
   .illustrated-map-canvas {
     height: auto;
-    padding: 12px;
+    padding: 10px;
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
@@ -2333,8 +2355,8 @@ kbd {
     position: static;
     transform: none;
     width: 100%;
-    padding: 9px 10px;
-    min-height: 54px;
+    padding: 8px 9px;
+    min-height: 52px;
   }
 
   .map-pin:hover {
@@ -2353,8 +2375,8 @@ kbd {
   }
 
   #wardrobe-preview-canvas {
-    width: 148px;
-    height: 148px;
+    width: 140px;
+    height: 140px;
   }
 
   .wardrobe-items-grid {
@@ -2367,26 +2389,37 @@ kbd {
     font-size: 0.76rem;
   }
 
-  /* Mobile In-Room Conversation Overlay: keeps live room + speech bubble visible above scrollable bottom sheet! */
+  /* Mobile In-Room Conversation Overlay: tidy 2-row topbar + scrollable bottom sheet */
   .island-scene.in-room-overlay .scene-layout {
     padding: calc(8px + env(safe-area-inset-top, 0px)) 10px calc(10px + env(safe-area-inset-bottom, 0px));
   }
 
   .island-scene.in-room-overlay .scene-topbar {
-    gap: 6px;
+    gap: 5px;
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: space-between;
   }
 
-  .island-scene.in-room-overlay .scene-topbar-left,
+  .island-scene.in-room-overlay .scene-topbar-left {
+    gap: 5px;
+    flex-wrap: wrap;
+  }
+
   .island-scene.in-room-overlay .scene-topbar-right {
     gap: 5px;
+    flex-wrap: nowrap;
+  }
+
+  .island-scene.in-room-overlay .scene-title-pill {
+    display: none;
   }
 
   .island-scene.in-room-overlay .scene-back-btn,
-  .island-scene.in-room-overlay .scene-title-pill,
   .island-scene.in-room-overlay .mode-pill,
   .island-scene.in-room-overlay .scene-icon-btn {
     padding: 6px 9px;
-    font-size: 0.75rem;
+    font-size: 0.74rem;
   }
 
   .island-scene.in-room-overlay .scene-progress-wrap {
@@ -2395,7 +2428,7 @@ kbd {
 
   .island-scene.in-room-overlay .scene-dialogue-card {
     padding: 10px 12px 12px;
-    max-height: 52dvh;
+    max-height: 50dvh;
     overflow-y: auto;
     border-radius: 18px;
   }
@@ -2408,7 +2441,8 @@ kbd {
 
   .island-scene.in-room-overlay .choice-btn,
   .island-scene.in-room-overlay .warmup-tile {
-    min-height: 44px;
+    min-height: 42px;
+    padding: 8px 10px;
   }
 
   .in-room-portrait-mini {
@@ -2418,7 +2452,7 @@ kbd {
 
   /* Mobile Guide Hana & Library */
   .guide-card {
-    bottom: calc(74px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(68px + env(safe-area-inset-bottom, 0px));
     width: calc(100vw - 20px);
     padding: 12px;
   }
@@ -2436,7 +2470,7 @@ kbd {
   }
 
   .toast-container {
-    top: calc(96px + env(safe-area-inset-top, 0px));
+    top: calc(92px + env(safe-area-inset-top, 0px));
     width: calc(100vw - 24px);
   }
 }
@@ -2460,7 +2494,78 @@ kbd {
   }
 
   .welcome-card.minimal {
-    padding: 24px 18px;
+    padding: 22px 18px;
     width: calc(100vw - 24px);
+  }
+}
+
+/* Mobile Landscape Phones (e.g. 844x390, 667x375): ultra-compact top & bottom chrome! */
+@media (max-height: 500px) and (orientation: landscape) {
+  .hud {
+    top: 6px;
+    left: calc(10px + env(safe-area-inset-left, 0px));
+    right: calc(10px + env(safe-area-inset-right, 0px));
+  }
+
+  .hud-pill,
+  .hud-btn,
+  .island-pill,
+  .star-pill {
+    padding: 5px 10px;
+    font-size: 0.74rem;
+  }
+
+  .club-dock {
+    bottom: calc(6px + env(safe-area-inset-bottom, 0px));
+    padding: 4px 8px;
+    gap: 5px;
+  }
+
+  .dock-btn {
+    padding: 5px 10px;
+    font-size: 0.75rem;
+    min-height: 32px;
+  }
+
+  .dock-emote-btn {
+    width: 32px;
+    height: 32px;
+    font-size: 0.96rem;
+  }
+
+  .welcome-card.minimal {
+    padding: 16px 22px;
+    max-height: 90dvh;
+    overflow-y: auto;
+  }
+
+  .welcome-card.minimal h1 {
+    font-size: 1.9rem;
+    margin: 4px 0;
+  }
+
+  .island-scene.in-room-overlay .scene-layout {
+    padding: 6px 12px 6px;
+  }
+
+  .island-scene.in-room-overlay .scene-dialogue-card {
+    padding: 8px 12px;
+    max-height: 56dvh;
+    overflow-y: auto;
+  }
+
+  .island-scene.in-room-overlay .choices-list,
+  .island-scene.in-room-overlay .warmup-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .club-modal-card {
+    max-height: 92dvh;
+    padding: 12px 14px;
+  }
+
+  .illustrated-map-canvas {
+    height: 260px;
   }
 }

@@ -37,12 +37,13 @@ function drawCloud(ctx, x, y, s = 1) {
 }
 
 function drawSunnySky(ctx, t, { showFuji = true, seaHorizon = false } = {}) {
-  const sky = ctx.createLinearGradient(0, 0, 0, 390);
+  const BLEED = 900;
+  const sky = ctx.createLinearGradient(0, -260, 0, 390);
   sky.addColorStop(0, '#5bb9f5');
-  sky.addColorStop(0.55, '#a8e0ff');
+  sky.addColorStop(0.62, '#a8e0ff');
   sky.addColorStop(1, '#fff3d6');
   ctx.fillStyle = sky;
-  ctx.fillRect(0, 0, STAGE_WIDTH, 410);
+  ctx.fillRect(-BLEED, -400, STAGE_WIDTH + BLEED * 2, 810);
 
   // Cheerful cartoon sun glow in top-left sky
   const sun = ctx.createRadialGradient(170, 92, 16, 170, 92, 95);
@@ -86,23 +87,27 @@ function drawSunnySky(ctx, t, { showFuji = true, seaHorizon = false } = {}) {
   }
 
   if (!seaHorizon) {
-    // Rolling glossy green Kamakura hills
+    // Rolling glossy green Kamakura hills extended edge-to-edge
     ctx.beginPath();
-    ctx.moveTo(0, 395);
+    ctx.moveTo(-BLEED, 395);
+    ctx.lineTo(-BLEED, 282);
     ctx.lineTo(0, 290);
     ctx.quadraticCurveTo(220, 220, 470, 275);
     ctx.quadraticCurveTo(730, 195, 1020, 265);
     ctx.quadraticCurveTo(1170, 235, STAGE_WIDTH, 275);
-    ctx.lineTo(STAGE_WIDTH, 395);
+    ctx.lineTo(STAGE_WIDTH + BLEED, 282);
+    ctx.lineTo(STAGE_WIDTH + BLEED, 395);
     ctx.closePath();
     strokeFill(ctx, '#8bd174', 3.2, '#4a8543');
 
     ctx.beginPath();
-    ctx.moveTo(0, 415);
+    ctx.moveTo(-BLEED, 415);
+    ctx.lineTo(-BLEED, 326);
     ctx.lineTo(0, 330);
     ctx.quadraticCurveTo(320, 278, 640, 315);
     ctx.quadraticCurveTo(960, 265, STAGE_WIDTH, 325);
-    ctx.lineTo(STAGE_WIDTH, 415);
+    ctx.lineTo(STAGE_WIDTH + BLEED, 326);
+    ctx.lineTo(STAGE_WIDTH + BLEED, 415);
     ctx.closePath();
     strokeFill(ctx, '#a6df7f', 3.2, '#5a944a');
   }
@@ -476,24 +481,27 @@ function drawEnodenTramVector(ctx, x, y, s = 1, bellActive = false) {
  */
 export function drawRoomBackdrop(ctx, roomId, state) {
   const { t, hoveredId, totalStars, townLevel, propFlash } = state;
+  const BLEED = 900;
 
   if (roomId === 'town_square') {
     drawSunnySky(ctx, t, { showFuji: true, seaHorizon: false });
 
     // Wide Club Penguin perspective cobblestone plaza!
-    const ground = ctx.createLinearGradient(0, 385, 0, STAGE_HEIGHT);
+    const ground = ctx.createLinearGradient(0, 385, 0, STAGE_HEIGHT + 400);
     ground.addColorStop(0, '#9bd97c');
     ground.addColorStop(1, '#79bf60');
     ctx.fillStyle = ground;
-    ctx.fillRect(0, 380, STAGE_WIDTH, STAGE_HEIGHT - 380);
+    ctx.fillRect(-BLEED, 380, STAGE_WIDTH + BLEED * 2, STAGE_HEIGHT + 600);
 
     // Sweeping sunlit cream cobblestone plaza floor
     ctx.beginPath();
-    ctx.moveTo(0, 460);
+    ctx.moveTo(-BLEED, 460);
+    ctx.lineTo(0, 460);
     ctx.quadraticCurveTo(360, 390, 640, 390);
     ctx.quadraticCurveTo(920, 390, STAGE_WIDTH, 460);
-    ctx.lineTo(STAGE_WIDTH, STAGE_HEIGHT);
-    ctx.lineTo(0, STAGE_HEIGHT);
+    ctx.lineTo(STAGE_WIDTH + BLEED, 460);
+    ctx.lineTo(STAGE_WIDTH + BLEED, STAGE_HEIGHT + 600);
+    ctx.lineTo(-BLEED, STAGE_HEIGHT + 600);
     ctx.closePath();
     strokeFill(ctx, '#f7ebd2', 3.4, '#b89f78');
 
@@ -627,13 +635,13 @@ export function drawRoomBackdrop(ctx, roomId, state) {
 
     // Lush canal meadow + sunlit cream walking promenade
     ctx.fillStyle = '#97d678';
-    ctx.fillRect(0, 380, STAGE_WIDTH, STAGE_HEIGHT - 380);
+    ctx.fillRect(-BLEED, 380, STAGE_WIDTH + BLEED * 2, STAGE_HEIGHT + 600);
 
     // Sweeping Kurashiki Willow Canal curving right down the center-right!
     ctx.beginPath();
     ctx.moveTo(670, 380);
-    ctx.quadraticCurveTo(750, 500, 885, STAGE_HEIGHT);
-    ctx.lineTo(665, STAGE_HEIGHT);
+    ctx.quadraticCurveTo(750, 500, 960, STAGE_HEIGHT + 450);
+    ctx.lineTo(680, STAGE_HEIGHT + 450);
     ctx.quadraticCurveTo(610, 515, 590, 380);
     ctx.closePath();
     strokeFill(ctx, '#54c2e0', 3.5, '#3b8da8');
@@ -650,10 +658,10 @@ export function drawRoomBackdrop(ctx, roomId, state) {
 
     // Cream cobblestone bank on left & right + Arched Vermilion Bridge!
     ctx.beginPath();
-    ctx.rect(0, 425, 620, 210);
+    ctx.rect(-BLEED, 425, 620 + BLEED, 210);
     strokeFill(ctx, '#f7ebd2', 3.2, '#b89f78');
     ctx.beginPath();
-    ctx.rect(860, 425, 420, 210);
+    ctx.rect(860, 425, 420 + BLEED, 210);
     strokeFill(ctx, '#f7ebd2', 3.2, '#b89f78');
 
     // Arched wooden Kurashiki footbridge with vermilion railings!
@@ -723,7 +731,7 @@ export function drawRoomBackdrop(ctx, roomId, state) {
 
     // Sunlit cobblestone Shotengai shopping arcade floor
     ctx.beginPath();
-    ctx.rect(0, 415, STAGE_WIDTH, STAGE_HEIGHT - 415);
+    ctx.rect(-BLEED, 415, STAGE_WIDTH + BLEED * 2, STAGE_HEIGHT + 600);
     strokeFill(ctx, '#f5e8cf', 3.2, '#b89f78');
 
     // Side Ramen shop (left) & Sweets shop (right)
@@ -808,7 +816,7 @@ export function drawRoomBackdrop(ctx, roomId, state) {
     sea.addColorStop(0.55, '#59c7e0');
     sea.addColorStop(1, '#9be8ee');
     ctx.fillStyle = sea;
-    ctx.fillRect(0, 258, STAGE_WIDTH, 185);
+    ctx.fillRect(-BLEED, 258, STAGE_WIDTH + BLEED * 2, 195);
 
     // Sea Torii standing out in Kamakura Bay!
     drawTorii(ctx, 1040, 325, 0.72, true);
@@ -817,30 +825,32 @@ export function drawRoomBackdrop(ctx, roomId, state) {
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
     ctx.lineWidth = 4;
     ctx.beginPath();
-    for (let wx = 0; wx <= STAGE_WIDTH; wx += 40) {
+    for (let wx = -BLEED; wx <= STAGE_WIDTH + BLEED; wx += 40) {
       const wy = 432 + Math.sin(wx * 0.025 + t * 2.6) * 5;
-      if (wx === 0) ctx.moveTo(wx, wy);
+      if (wx === -BLEED) ctx.moveTo(wx, wy);
       else ctx.lineTo(wx, wy);
     }
     ctx.stroke();
 
     // Elevated Coastal Enoden Railway Track + Live Gliding Enoden Tram!
     ctx.beginPath();
-    ctx.rect(0, 378, STAGE_WIDTH, 22);
+    ctx.rect(-BLEED, 378, STAGE_WIDTH + BLEED * 2, 22);
     strokeFill(ctx, '#c7b89c', 2.8);
     ctx.fillStyle = '#5c6678';
-    ctx.fillRect(0, 383, STAGE_WIDTH, 4);
-    ctx.fillRect(0, 392, STAGE_WIDTH, 4);
+    ctx.fillRect(-BLEED, 383, STAGE_WIDTH + BLEED * 2, 4);
+    ctx.fillRect(-BLEED, 392, STAGE_WIDTH + BLEED * 2, 4);
 
     const tramX = ((t * 115) % (STAGE_WIDTH + 340)) - 170;
     drawEnodenTramVector(ctx, tramX, 385, 0.92, propFlash === 'enoden_bell' || hoveredId === 'enoden_bell');
 
     // Warm Golden Sandy Kamakura Cove Floor!
     ctx.beginPath();
-    ctx.moveTo(0, 430);
+    ctx.moveTo(-BLEED, 430);
+    ctx.lineTo(0, 430);
     ctx.quadraticCurveTo(640, 418, STAGE_WIDTH, 436);
-    ctx.lineTo(STAGE_WIDTH, STAGE_HEIGHT);
-    ctx.lineTo(0, STAGE_HEIGHT);
+    ctx.lineTo(STAGE_WIDTH + BLEED, 436);
+    ctx.lineTo(STAGE_WIDTH + BLEED, STAGE_HEIGHT + 600);
+    ctx.lineTo(-BLEED, STAGE_HEIGHT + 600);
     ctx.closePath();
     strokeFill(ctx, '#f8e3b2', 3.2, '#cfa76b');
 
@@ -878,7 +888,7 @@ export function drawRoomBackdrop(ctx, roomId, state) {
   if (roomId === 'cafe_interior') {
     // Warm cozy kissaten timber walls + sunny wood plank floor
     ctx.fillStyle = '#f5e4c4';
-    ctx.fillRect(0, 0, STAGE_WIDTH, 430);
+    ctx.fillRect(-BLEED, -400, STAGE_WIDTH + BLEED * 2, 830);
 
     // Wide panoramic window looking out onto willow canal & sky!
     ctx.beginPath();
@@ -903,18 +913,14 @@ export function drawRoomBackdrop(ctx, roomId, state) {
 
     // Perspective polished wooden plank floor
     ctx.beginPath();
-    ctx.moveTo(0, 425);
-    ctx.lineTo(STAGE_WIDTH, 425);
-    ctx.lineTo(STAGE_WIDTH, STAGE_HEIGHT);
-    ctx.lineTo(0, STAGE_HEIGHT);
-    ctx.closePath();
+    ctx.rect(-BLEED, 425, STAGE_WIDTH + BLEED * 2, STAGE_HEIGHT + 600);
     strokeFill(ctx, '#d9a46c', 3.4);
     ctx.strokeStyle = 'rgba(115, 75, 48, 0.35)';
     ctx.lineWidth = 2.4;
-    for (let fy = 458; fy < STAGE_HEIGHT; fy += 34) {
+    for (let fy = 458; fy < STAGE_HEIGHT + 500; fy += 34) {
       ctx.beginPath();
-      ctx.moveTo(0, fy);
-      ctx.lineTo(STAGE_WIDTH, fy);
+      ctx.moveTo(-BLEED, fy);
+      ctx.lineTo(STAGE_WIDTH + BLEED, fy);
       ctx.stroke();
     }
 
@@ -957,7 +963,7 @@ export function drawRoomBackdrop(ctx, roomId, state) {
 
   if (roomId === 'market_interior') {
     ctx.fillStyle = '#fae8cf';
-    ctx.fillRect(0, 0, STAGE_WIDTH, 430);
+    ctx.fillRect(-BLEED, -400, STAGE_WIDTH + BLEED * 2, 830);
 
     // Warm striped shop walls + colorful souvenir shelves
     ctx.beginPath();
@@ -983,7 +989,7 @@ export function drawRoomBackdrop(ctx, roomId, state) {
 
     // Tatami-accent wooden floor
     ctx.beginPath();
-    ctx.rect(0, 425, STAGE_WIDTH, STAGE_HEIGHT - 425);
+    ctx.rect(-BLEED, 425, STAGE_WIDTH + BLEED * 2, STAGE_HEIGHT + 600);
     strokeFill(ctx, '#e2b982', 3.4);
 
     // Shopkeeper Counter + Clickable Golden Maneki-neko Lucky Cat!
@@ -1013,7 +1019,7 @@ export function drawRoomBackdrop(ctx, roomId, state) {
 
     // Sparkling ocean behind platform railing
     ctx.fillStyle = '#4fbcd9';
-    ctx.fillRect(0, 258, STAGE_WIDTH, 165);
+    ctx.fillRect(-BLEED, 258, STAGE_WIDTH + BLEED * 2, 165);
 
     // Passing green-and-cream Enoden tram right outside platform!
     const tramX = ((t * 95) % (STAGE_WIDTH + 340)) - 170;
@@ -1021,15 +1027,15 @@ export function drawRoomBackdrop(ctx, roomId, state) {
 
     // Platform roof canopy & beams
     ctx.beginPath();
-    ctx.rect(0, 0, STAGE_WIDTH, 78);
+    ctx.rect(-BLEED, -400, STAGE_WIDTH + BLEED * 2, 478);
     strokeFill(ctx, '#2f5d8c', 3.6);
 
     // Concrete seaside platform floor with bright yellow safety tactile strip!
     ctx.beginPath();
-    ctx.rect(0, 388, STAGE_WIDTH, STAGE_HEIGHT - 388);
+    ctx.rect(-BLEED, 388, STAGE_WIDTH + BLEED * 2, STAGE_HEIGHT + 600);
     strokeFill(ctx, '#e3dfd5', 3.4);
     ctx.fillStyle = '#ffd54a';
-    ctx.fillRect(0, 412, STAGE_WIDTH, 14);
+    ctx.fillRect(-BLEED, 412, STAGE_WIDTH + BLEED * 2, 14);
 
     // Iconic Japanese Station Sign (`鎌倉 • Kamakura`)
     ctx.beginPath();
@@ -1069,7 +1075,7 @@ export function drawRoomBackdrop(ctx, roomId, state) {
   if (roomId === 'library_interior') {
     // Cozy timber-and-indigo Hillside Library study hall!
     ctx.fillStyle = '#efe3cc';
-    ctx.fillRect(0, 0, STAGE_WIDTH, 430);
+    ctx.fillRect(-BLEED, -400, STAGE_WIDTH + BLEED * 2, 830);
 
     // Arched sakura garden window behind Kana board
     ctx.beginPath();
@@ -1083,7 +1089,7 @@ export function drawRoomBackdrop(ctx, roomId, state) {
 
     // Warm parquet floor
     ctx.beginPath();
-    ctx.rect(0, 425, STAGE_WIDTH, STAGE_HEIGHT - 425);
+    ctx.rect(-BLEED, 425, STAGE_WIDTH + BLEED * 2, STAGE_HEIGHT + 600);
     strokeFill(ctx, '#d49e66', 3.4);
 
     // 3 Large Interactive Library Stations!
