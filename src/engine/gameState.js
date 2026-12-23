@@ -5,6 +5,8 @@ import {
   SCENARIO_ENTRY_BY_ID,
   TOTAL_COLLECTABLE_STARS,
   TOWN_GROWTH_STAGES,
+  WARDROBE_BY_ID,
+  WARDROBE_ITEMS,
 } from '../data/worldConfig.js';
 import { SCRIPT_MODES } from './japaneseFormatter.js';
 
@@ -14,6 +16,12 @@ export function createInitialState() {
   return {
     started: false,
     avatarId: 'sora',
+    equipped: {
+      hat: 'sakura_pin',
+      eyewear: 'none',
+      neck: 'none',
+      outfit: 'default',
+    },
     scriptMode: SCRIPT_MODES.ROMAJI_KANA,
     showEnglish: true,
     audioEnabled: true,
@@ -26,6 +34,30 @@ export function createInitialState() {
     masteredPhraseIds: [],
     studiedLessonIds: [],
     archiveNotes: {},
+  };
+}
+
+export function isWardrobeItemUnlocked(itemId, state) {
+  const item = WARDROBE_BY_ID[itemId];
+  if (!item) return false;
+  return getTotalStars(state) >= item.requiredStars;
+}
+
+export function getNewlyUnlockedWardrobeItems(prevStars, nextStars) {
+  return WARDROBE_ITEMS.filter(
+    (item) => item.requiredStars > 0 && prevStars < item.requiredStars && nextStars >= item.requiredStars
+  );
+}
+
+export function equipWardrobeItem(state, itemId) {
+  const item = WARDROBE_BY_ID[itemId];
+  if (!item || !isWardrobeItemUnlocked(itemId, state)) return state;
+  return {
+    ...state,
+    equipped: {
+      ...(state.equipped || createInitialState().equipped),
+      [item.slot]: item.value,
+    },
   };
 }
 
@@ -94,46 +126,46 @@ export function getNextObjective(state) {
 
   if (cafeMainStars === 0) {
     return {
-      label: 'Enter Matcha Café',
-      detail: 'Cross the canal footbridge to order your first drink',
+      label: 'Visit Matcha Café',
+      detail: 'Walk to Canal Walk and enter Matcha Café to meet Barista Aoi',
       targetIslandId: 'cafe',
-      targetPos: ISLAND_BY_ID.cafe.portalPos,
+      targetRoomId: 'cafe_interior',
     };
   }
 
   if (totalStars < ISLAND_BY_ID.market.requiredStars) {
     return {
       label: 'Earn 1 more ★ at Matcha Café',
-      detail: 'Try the Bonus Pastry Drill to build Shotengai Market',
+      detail: 'Try the Quick Café Drill to open Shotengai Street',
       targetIslandId: 'cafe',
-      targetPos: ISLAND_BY_ID.cafe.portalPos,
+      targetRoomId: 'cafe_interior',
     };
   }
 
   if (marketMainStars === 0) {
     return {
-      label: 'Enter Shotengai Market',
-      detail: 'Your town grew — Market Street is open!',
+      label: 'Visit Shotengai Market',
+      detail: 'Shotengai Street is open! Meet Shopkeeper Taro',
       targetIslandId: 'market',
-      targetPos: ISLAND_BY_ID.market.portalPos,
+      targetRoomId: 'market_interior',
     };
   }
 
   if (totalStars < ISLAND_BY_ID.station.requiredStars) {
     return {
       label: `Reach ★ ${ISLAND_BY_ID.station.requiredStars} for Enoden Station`,
-      detail: 'Practice a Bonus Drill at Café or Market',
+      detail: 'Practice a Quick Drill at Café or Shotengai',
       targetIslandId: 'market',
-      targetPos: ISLAND_BY_ID.market.portalPos,
+      targetRoomId: 'market_interior',
     };
   }
 
   if (stationMainStars === 0) {
     return {
-      label: 'Enter Enoden Station',
-      detail: 'South Rail Avenue & the green tram are open!',
+      label: 'Visit Enoden Station',
+      detail: 'Kamakura Beach & Enoden Station are open!',
       targetIslandId: 'station',
-      targetPos: ISLAND_BY_ID.station.portalPos,
+      targetRoomId: 'station_interior',
     };
   }
 
@@ -148,7 +180,7 @@ export function getNextObjective(state) {
         label: `Collect remaining ★ at ${isl.name}`,
         detail: `${totalStars} / ${TOTAL_COLLECTABLE_STARS} Stars collected`,
         targetIslandId: incomplete,
-        targetPos: isl.portalPos,
+        targetRoomId: isl.roomId,
       };
     }
   }
@@ -157,7 +189,7 @@ export function getNextObjective(state) {
     label: 'Review in Hillside Library',
     detail: `All ${TOTAL_COLLECTABLE_STARS} ★ earned — test yourself with Flashcards!`,
     targetIslandId: 'library',
-    targetPos: ISLAND_BY_ID.library.portalPos,
+    targetRoomId: 'library_interior',
   };
 }
 
@@ -187,7 +219,14 @@ export function checkSentenceOrder(selectedTileIds, expectedTileIds) {
 export function recordScenarioCompletion(state, { scenarioId, mistakes = 0, hintsUsed = 0, phraseIds = [] }) {
   const entry = SCENARIO_ENTRY_BY_ID[scenarioId];
   if (!entry) {
-    return { state, starsEarned: 0, bestStars: 0, isNewBest: false, newlyUnlockedIslands: [] };
+    return {
+      state,
+      starsEarned: 0,
+      bestStars: 0,
+      isNewBest: false,
+      newlyUnlockedIslands: [],
+      newlyUnlockedWardrobe: [],
+    };
   }
 
   const prevStars = getTotalStars(state);
@@ -220,6 +259,7 @@ export function recordScenarioCompletion(state, { scenarioId, mistakes = 0, hint
     nextTotalStars,
     state.announcedUnlockedIslands || []
   );
+  const newlyUnlockedWardrobe = getNewlyUnlockedWardrobeItems(prevStars, nextTotalStars);
 
   const nextState = {
     ...tentativeState,
@@ -237,6 +277,7 @@ export function recordScenarioCompletion(state, { scenarioId, mistakes = 0, hint
     bestStars,
     isNewBest,
     newlyUnlockedIslands,
+    newlyUnlockedWardrobe,
   };
 }
 
@@ -293,6 +334,10 @@ export function loadState(storage = globalThis.localStorage) {
     return {
       ...base,
       ...parsed,
+      equipped: {
+        ...base.equipped,
+        ...(parsed.equipped && typeof parsed.equipped === 'object' ? parsed.equipped : {}),
+      },
       scenarioResults: { ...(parsed.scenarioResults || {}) },
       announcedUnlockedIslands: Array.isArray(parsed.announcedUnlockedIslands)
         ? parsed.announcedUnlockedIslands

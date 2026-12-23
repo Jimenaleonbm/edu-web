@@ -12,7 +12,19 @@ import {
 } from '../engine/japaneseFormatter.js';
 
 export class SceneController {
-  constructor(rootEl, { getState, audio, onUpdateSettings, onArchivePhrases, onComplete, onExit }) {
+  constructor(
+    rootEl,
+    {
+      getState,
+      audio,
+      onUpdateSettings,
+      onArchivePhrases,
+      onComplete,
+      onExit,
+      onNpcSpeak,
+      onPlayerReact,
+    }
+  ) {
     this.rootEl = rootEl;
     this.getState = getState;
     this.audio = audio;
@@ -20,6 +32,8 @@ export class SceneController {
     this.onArchivePhrases = onArchivePhrases;
     this.onComplete = onComplete;
     this.onExit = onExit;
+    this.onNpcSpeak = onNpcSpeak;
+    this.onPlayerReact = onPlayerReact;
 
     this.session = null;
   }
@@ -62,7 +76,9 @@ export class SceneController {
 
     this.rootEl.classList.remove('hidden');
     this.render();
-    if (!hasWarmup) {
+    if (hasWarmup) {
+      this.onNpcSpeak?.(islandId, `Konnichiwa!\nLet's practice!`, 'wave');
+    } else {
       this._speakCurrentLine();
     }
   }
@@ -87,6 +103,7 @@ export class SceneController {
     if (!this.session || this.session.phase !== 'chat') return;
     const turn = this.session.scenario.turns[this.session.turnIndex];
     const state = this.getState();
+    this.onNpcSpeak?.(this.session.island.id, `${turn.npcLine.romaji}\n${turn.npcLine.kana}`, 'wave');
     this.audio.speakJapanese(turn.npcLine, {
       enabled: state.audioEnabled,
       rateMode: forceRateMode || state.speechRate,
@@ -114,6 +131,8 @@ export class SceneController {
         tip: choice.tip,
         archivedCount: phraseIds.length,
       };
+      this.onPlayerReact?.('cheer', `${choice.jp.romaji}`);
+      this.onNpcSpeak?.(this.session.island.id, `${choice.feedbackJp.romaji}`, 'cheer');
       this.audio.playCorrect(state.sfxEnabled);
       this.audio.speakJapanese(choice.feedbackJp, {
         enabled: state.audioEnabled,
@@ -302,7 +321,7 @@ export class SceneController {
         <header class="scene-topbar">
           <div class="scene-topbar-left">
             <button type="button" class="scene-back-btn" data-scene-action="exit" id="btn-scene-back">
-              ← Town Map
+              ← Back to Room
             </button>
             <div class="scene-title-pill">
               <span>${island.icon}</span>
@@ -522,9 +541,14 @@ export class SceneController {
 
     return `
       <div class="scene-npc-line">
-        <div class="scene-speaker-chip" style="color:${npc.accent}">${escapeHtml(npc.name)}</div>
-        ${formatJapaneseHtml(turn.npcLine, state.scriptMode)}
-        ${state.showEnglish ? `<div class="en-translation">${escapeHtml(turn.npcLine.en)}</div>` : ''}
+        <div class="in-room-speaker-row">
+          <img src="${npc.portrait}" alt="${escapeHtml(npc.name)}" class="in-room-portrait-mini" />
+          <div style="flex:1;min-width:0;">
+            <div class="scene-speaker-chip" style="color:${npc.accent}">${escapeHtml(npc.name)} • ${escapeHtml(npc.jpName)}</div>
+            ${formatJapaneseHtml(turn.npcLine, state.scriptMode)}
+            ${state.showEnglish ? `<div class="en-translation">${escapeHtml(turn.npcLine.en)}</div>` : ''}
+          </div>
+        </div>
       </div>
       ${bodyHtml}
       ${feedbackHtml}
@@ -540,9 +564,22 @@ export class SceneController {
       .map(
         (isl) => `
           <div class="gate-unlock-banner">
-            <strong>🏡 Town Grew! ${escapeHtml(isl.name)} Built!</strong>
+            <strong>🗺️ New Street Unlocked: ${escapeHtml(isl.name)}!</strong>
             <div style="font-size:0.84rem;color:var(--ink-secondary);margin-top:2px;">
-              Return to the Town Map to explore the newly built ★ ${isl.requiredStars} street!
+              Open the Town Map or walk from Town Square to explore!
+            </div>
+          </div>
+        `
+      )
+      .join('');
+
+    const wardrobeBanners = (summary.newlyUnlockedWardrobe || [])
+      .map(
+        (item) => `
+          <div class="gate-unlock-banner" style="background:#fff0f6;border-color:#e06384;">
+            <strong>🎒 Wardrobe Unlocked: ${item.icon} ${escapeHtml(item.name)}!</strong>
+            <div style="font-size:0.84rem;color:var(--ink-secondary);margin-top:2px;">
+              Open your Wardrobe in the bottom toolbar to try it on!
             </div>
           </div>
         `
@@ -561,10 +598,11 @@ export class SceneController {
           ${this.session.collectedPhraseIds.size > 0 ? `• ${this.session.collectedPhraseIds.size} phrases saved to Hillside Library!` : ''}
         </p>
         ${gateBanners}
+        ${wardrobeBanners}
         <div class="summary-actions">
           <button type="button" class="secondary-btn" data-scene-mode="${otherMode}">${otherLabel}</button>
           <button type="button" class="primary-btn" data-scene-action="exit" id="btn-summary-return">
-            Return to Town →
+            Back to Room →
           </button>
         </div>
       </div>

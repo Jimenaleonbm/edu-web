@@ -1,19 +1,21 @@
 import './styles/main.css';
 import {
-  AVATAR_PRESETS,
+  EMOTES,
   HUB_NPCS,
-  ISLANDS,
   ISLAND_BY_ID,
+  QUICK_PHRASES,
+  ROOM_BY_ID,
   TOTAL_COLLECTABLE_STARS,
+  WARDROBE_BY_ID,
 } from './data/worldConfig.js';
 import { getGuideHanaMessage } from './data/japaneseContent.js';
 import {
   archivePhrases,
-  getIslandStars,
+  equipWardrobeItem,
   getNextObjective,
   getTotalStars,
   getTownGrowthStage,
-  isIslandUnlocked,
+  isWardrobeItemUnlocked,
   loadState,
   markLessonStudied,
   recordScenarioCompletion,
@@ -24,24 +26,22 @@ import {
 } from './engine/gameState.js';
 import { escapeHtml, formatJapaneseHtml } from './engine/japaneseFormatter.js';
 import { audioEngine } from './engine/audioEngine.js';
-import { TownWorld } from './world/TownWorld.js';
+import { ClubWorld } from './world/ClubWorld.js';
 import { SceneController } from './ui/SceneController.js';
 import { LibraryController } from './ui/LibraryController.js';
+import { ClubModals } from './ui/ClubModals.js';
 
 let state = loadState();
-let currentIslandId = 'plaza';
-let nearbyNpcId = null;
+let currentRoomId = 'town_square';
 let guideOpen = false;
-let pendingCelebrateIslands = [];
-let pendingTownGrowthStage = null;
 let transitioning = false;
+let pendingTownGrowthStage = null;
+let pendingWardrobeUnlocks = [];
 
 const worldCanvasEl = document.getElementById('world-canvas');
 const hudEl = document.getElementById('hud');
+const clubDockEl = document.getElementById('club-dock');
 const sceneFadeEl = document.getElementById('scene-fade');
-const interactPromptEl = document.getElementById('interact-prompt');
-const interactLabelEl = document.getElementById('interact-label');
-const btnInteractNow = document.getElementById('btn-interact-now');
 const guideCardEl = document.getElementById('guide-card');
 const toastContainerEl = document.getElementById('toast-container');
 
@@ -51,11 +51,12 @@ const btnStartAdventure = document.getElementById('btn-start-adventure');
 const islandSceneEl = document.getElementById('island-scene');
 const libraryModalEl = document.getElementById('library-modal');
 const libraryContentEl = document.getElementById('library-content');
+const mapModalEl = document.getElementById('map-modal');
+const wardrobeModalEl = document.getElementById('wardrobe-modal');
 
 const hudIslandBadge = document.getElementById('hud-island-badge');
 const hudIslandIcon = document.getElementById('hud-island-icon');
 const hudIslandName = document.getElementById('hud-island-name');
-const fastTravelPopoverEl = document.getElementById('fast-travel-popover');
 const hudStarCounter = document.getElementById('hud-star-counter');
 const hudStarCount = document.getElementById('hud-star-count');
 const hudTownLevel = document.getElementById('hud-town-level');
@@ -70,8 +71,13 @@ const menuScriptToggleEl = document.getElementById('menu-script-toggle');
 const btnSpeechSpeed = document.getElementById('btn-speech-speed');
 const btnAudioMute = document.getElementById('btn-audio-mute');
 const btnEcoMode = document.getElementById('btn-eco-mode');
-const menuAvatarPickerEl = document.getElementById('menu-avatar-picker');
 const btnResetProgress = document.getElementById('btn-reset-progress');
+
+const btnDockMap = document.getElementById('btn-dock-map');
+const btnDockPhrases = document.getElementById('btn-dock-phrases');
+const phrasePopoverEl = document.getElementById('phrase-popover');
+const dockEmotesEl = document.getElementById('dock-emotes');
+const btnDockWardrobe = document.getElementById('btn-dock-wardrobe');
 
 function persist(nextState) {
   state = nextState;
@@ -87,10 +93,10 @@ function showToast(message, variant = 'default') {
 }
 
 function closePopovers() {
-  fastTravelPopoverEl.classList.add('hidden');
   menuPopoverEl.classList.add('hidden');
-  hudIslandBadge.setAttribute('aria-expanded', 'false');
+  phrasePopoverEl.classList.add('hidden');
   btnMenu.setAttribute('aria-expanded', 'false');
+  btnDockPhrases.setAttribute('aria-expanded', 'false');
 }
 
 function withFadeTransition(callback) {
@@ -103,10 +109,26 @@ function withFadeTransition(callback) {
       sceneFadeEl.classList.remove('active');
       transitioning = false;
     }, 80);
-  }, 220);
+  }, 200);
+}
+
+function updateInputAvailability() {
+  const busy =
+    !state.started ||
+    guideOpen ||
+    islandScene.isOpen() ||
+    library.isOpen() ||
+    clubModals.isOpen();
+  world.setInputEnabled(!busy);
 }
 
 let world;
+
+function getRoomNpcIdForIsland(islandId) {
+  const room = ROOM_BY_ID[currentRoomId];
+  const npc = (room?.npcs || []).find((n) => n.scenarioIslandId === islandId);
+  return npc?.id || null;
+}
 
 const islandScene = new SceneController(islandSceneEl, {
   getState: () => state,
@@ -119,51 +141,50 @@ const islandScene = new SceneController(islandSceneEl, {
     persist(archivePhrases(state, phraseIds));
     renderHud();
   },
+  onNpcSpeak: (islandId, text, emote) => {
+    const npcId = getRoomNpcIdForIsland(islandId);
+    if (npcId) {
+      world.sayNpcBubble(npcId, text, 5000);
+      if (emote) world.triggerNpcEmote(npcId, emote, 1800);
+    }
+  },
+  onPlayerReact: (emote, text) => {
+    world.triggerPlayerEmote(emote, text, 2600);
+  },
   onComplete: ({ scenarioId, mistakes, hintsUsed, phraseIds }) => {
     const prevStage = getTownGrowthStage(state);
     const res = recordScenarioCompletion(state, { scenarioId, mistakes, hintsUsed, phraseIds });
     persist(res.state);
-    if (res.newlyUnlockedIslands.length > 0) {
-      pendingCelebrateIslands.push(...res.newlyUnlockedIslands.map((i) => i.id));
-    }
     const nextStage = getTownGrowthStage(res.state);
     if (nextStage.level > prevStage.level) {
       pendingTownGrowthStage = nextStage;
     }
+    if (res.newlyUnlockedWardrobe?.length) {
+      pendingWardrobeUnlocks.push(...res.newlyUnlockedWardrobe);
+    }
+    world.syncProgress(state, getNextObjective(state));
     renderHud();
     return res;
   },
-  onExit: (islandId) => {
-    withFadeTransition(() => {
-      hudEl.classList.remove('hidden');
-      if (islandId) world.returnFromIsland(islandId);
-      const celebrate = [...pendingCelebrateIslands];
-      pendingCelebrateIslands = [];
-      const grownStage = pendingTownGrowthStage;
-      pendingTownGrowthStage = null;
-      const objective = getNextObjective(state);
-      world.syncProgress(state, objective, celebrate);
-      // Resume 2D isometric town canvas only now that we're back on the map
-      world.setPaused(false);
-      world.setInputEnabled(true);
-      renderHud();
-      updateInteractPrompt();
+  onExit: () => {
+    hudEl.classList.remove('hidden');
+    clubDockEl.classList.remove('hidden');
+    world.clearConversationBubbles();
+    world.syncProgress(state, getNextObjective(state));
+    updateInputAvailability();
+    renderHud();
 
-      if (grownStage || celebrate.length > 0) {
-        audioEngine.playStarUnlock(state.sfxEnabled);
-      }
-      if (grownStage) {
-        showToast(
-          `🏡 Town Lv. ${grownStage.level}: ${grownStage.name}! ${grownStage.summary}`,
-          'celebration'
-        );
-      } else if (celebrate.length > 0) {
-        celebrate.forEach((id) => {
-          const isl = ISLAND_BY_ID[id];
-          if (isl) showToast(`★ ${isl.name} is now open in your town!`, 'celebration');
-        });
-      }
-    });
+    if (pendingTownGrowthStage) {
+      const stage = pendingTownGrowthStage;
+      pendingTownGrowthStage = null;
+      audioEngine.playStarUnlock(state.sfxEnabled);
+      showToast(`🏡 Town Lv. ${stage.level}: ${stage.name}! ${stage.summary}`, 'celebration');
+    }
+    if (pendingWardrobeUnlocks.length > 0) {
+      const names = pendingWardrobeUnlocks.map((it) => `${it.icon} ${it.name}`).join(', ');
+      pendingWardrobeUnlocks = [];
+      showToast(`🎒 Wardrobe Unlocked: ${names}!`, 'celebration');
+    }
   },
 });
 
@@ -180,45 +201,84 @@ const library = new LibraryController(libraryModalEl, libraryContentEl, {
   onSaveNote: (phraseId, note) => {
     persist(setArchiveNote(state, phraseId, note));
   },
-  onClose: ({ fromPortal } = {}) => {
-    if (fromPortal) {
-      withFadeTransition(() => {
-        hudEl.classList.remove('hidden');
-        world.returnFromIsland('library');
-        world.setPaused(false);
-        world.setInputEnabled(true);
-        renderHud();
-        updateInteractPrompt();
-      });
-    } else {
-      world.setPaused(false);
-      if (state.started && !islandScene.isOpen() && !guideOpen) {
-        world.setInputEnabled(true);
-      }
-      renderHud();
-    }
+  onClose: () => {
+    world.setPaused(false);
+    updateInputAvailability();
+    renderHud();
   },
 });
 
-// Painterly 3x Scrolling Coastal Japanese Town Bootstrap (zero WebGL, ice-cold laptop!)
-world = new TownWorld(worldCanvasEl, {
-  onIslandChange: (islandId) => {
-    currentIslandId = islandId;
+const clubModals = new ClubModals(mapModalEl, wardrobeModalEl, {
+  getState: () => state,
+  getCurrentRoomId: () => currentRoomId,
+  onTravelRoom: (roomId) => {
+    const room = ROOM_BY_ID[roomId];
+    if (!room) return;
+    if (getTotalStars(state) < (room.requiredStars || 0)) {
+      audioEngine.playBlocked(state.sfxEnabled);
+      showToast(`🔒 ${room.name} unlocks at ★ ${room.requiredStars}!`);
+      return;
+    }
+    clubModals.close(false);
+    travelToRoom(roomId);
+  },
+  onSelectAvatar: (avatarId) => {
+    persist({ ...state, avatarId });
+    world.setAvatar(avatarId);
+    audioEngine.playCorrect(state.sfxEnabled);
+  },
+  onEquipItem: (itemId) => {
+    const item = WARDROBE_BY_ID[itemId];
+    if (!item) return;
+    if (!isWardrobeItemUnlocked(itemId, state)) {
+      audioEngine.playBlocked(state.sfxEnabled);
+      showToast(`🔒 ${item.name} unlocks at ★ ${item.requiredStars}!`);
+      return;
+    }
+    persist(equipWardrobeItem(state, itemId));
+    world.setEquipped(state.equipped);
+    audioEngine.playCorrect(state.sfxEnabled);
+  },
+  onClose: () => {
+    updateInputAvailability();
+  },
+});
+
+// Club Penguin Room-by-Room Stage Bootstrap (zero WebGL, ice-cold!)
+world = new ClubWorld(worldCanvasEl, {
+  onRoomChanged: (room) => {
+    currentRoomId = room.id;
     renderHud();
   },
-  onNearbyNpcChange: (npcId) => {
-    nearbyNpcId = npcId;
-    updateInteractPrompt();
+  onRequestRoomChange: (targetRoomId, targetSpawn) => {
+    travelToRoom(targetRoomId, targetSpawn);
   },
-  onNpcInteract: () => openGuideHana(),
-  onEnterIslandScene: (islandId) => enterIslandScene(islandId),
-  onGateBlocked: (islandId) => {
-    const island = ISLAND_BY_ID[islandId];
-    if (!island) return;
+  onNpcInteract: (npc) => {
+    if (npc.action === 'guide') {
+      openGuideHana();
+    } else if (npc.action === 'scenario' && npc.scenarioIslandId) {
+      openInRoomConversation(npc.scenarioIslandId);
+    }
+  },
+  onPropInteract: (prop) => {
+    if (prop.libraryTab) {
+      openLibraryModal(prop.libraryTab);
+      return;
+    }
+    audioEngine.playCorrect(state.sfxEnabled);
+    if (prop.bubble) {
+      world.triggerPlayerEmote('cheer', prop.bubble, 2800);
+    }
+    if (prop.jpPhrase) {
+      audioEngine.speakJapanese(prop.jpPhrase, { enabled: state.audioEnabled, rateMode: state.speechRate });
+    }
+  },
+  onGateBlocked: (islandId, requiredStars) => {
+    const isl = ISLAND_BY_ID[islandId];
     audioEngine.playBlocked(state.sfxEnabled);
-    const need = Math.max(0, island.requiredStars - getTotalStars(state));
+    const need = Math.max(0, (requiredStars || isl?.requiredStars || 2) - getTotalStars(state));
     showToast(
-      `🔒 ${island.name} builds at ★ ${island.requiredStars} (${need} more ${need === 1 ? 'Star' : 'Stars'})`
+      `🔒 ${isl?.name || 'This street'} unlocks at ★ ${requiredStars || isl?.requiredStars} (${need} more ${need === 1 ? 'Star' : 'Stars'})`
     );
   },
   onPlayerStep: () => audioEngine.playStep(state.sfxEnabled),
@@ -226,41 +286,63 @@ world = new TownWorld(worldCanvasEl, {
 
 world.setEcoMode(state.ecoMode);
 world.setAvatar(state.avatarId);
+world.setEquipped(state.equipped);
 world.syncProgress(state, getNextObjective(state));
 
-function enterIslandScene(islandId) {
-  const island = ISLAND_BY_ID[islandId];
-  if (!island || !isIslandUnlocked(islandId, state)) return;
+function travelToRoom(targetRoomId, targetSpawn = null, afterArrive = null) {
+  const room = ROOM_BY_ID[targetRoomId];
+  if (!room) return;
+  if (getTotalStars(state) < (room.requiredStars || 0)) {
+    audioEngine.playBlocked(state.sfxEnabled);
+    showToast(`🔒 ${room.name} unlocks at ★ ${room.requiredStars}!`);
+    return;
+  }
   closePopovers();
   closeGuideHana();
-  world.setInputEnabled(false);
-  interactPromptEl.classList.add('hidden');
   audioEngine.playWarp(state.sfxEnabled);
 
   withFadeTransition(() => {
-    hudEl.classList.add('hidden');
-    // Pause 2D town canvas loop completely while inside illustrated scenes or Library
-    world.setPaused(true);
-    if (island.type === 'library') {
-      const startTab = (state.archivedPhraseIds || []).length > 0 ? 'archive' : 'study';
-      library.open(startTab, { fromPortal: true });
-    } else {
-      islandScene.openIsland(islandId, 'main');
-    }
+    world.enterRoom(targetRoomId, targetSpawn);
+    renderHud();
+    updateInputAvailability();
+    afterArrive?.();
   });
+}
+
+function openInRoomConversation(islandId) {
+  closePopovers();
+  closeGuideHana();
+  clubModals.close(false);
+  audioEngine.playOpenDialogue(state.sfxEnabled);
+  // Keep ClubWorld running smoothly in the background so characters & bubbles react live!
+  hudEl.classList.add('hidden');
+  clubDockEl.classList.add('hidden');
+  islandScene.openIsland(islandId, 'main');
+  updateInputAvailability();
+}
+
+function openLibraryModal(tab = null) {
+  closePopovers();
+  closeGuideHana();
+  clubModals.close(false);
+  if (islandScene.isOpen()) return;
+  world.setPaused(true);
+  const startTab = tab || ((state.archivedPhraseIds || []).length > 0 ? 'archive' : 'study');
+  library.open(startTab, { fromPortal: false });
+  updateInputAvailability();
 }
 
 function openGuideHana() {
   if (islandScene.isOpen() || library.isOpen()) return;
   closePopovers();
   guideOpen = true;
-  world.setInputEnabled(false);
-  world.setTalkFocus(true);
-  interactPromptEl.classList.add('hidden');
+  updateInputAvailability();
   audioEngine.playOpenDialogue(state.sfxEnabled);
 
   const hana = HUB_NPCS[0];
   const tip = getGuideHanaMessage(getTotalStars(state));
+  world.sayNpcBubble('plaza_guide', tip.jp.romaji, 5000);
+  world.triggerNpcEmote('plaza_guide', 'wave', 2200);
 
   guideCardEl.innerHTML = `
     <div class="guide-card-row">
@@ -285,7 +367,8 @@ function openGuideHana() {
   document.getElementById('btn-guide-close')?.addEventListener('click', () => closeGuideHana());
   document.getElementById('btn-guide-go')?.addEventListener('click', () => {
     closeGuideHana();
-    world.walkToIslandPortal(tip.ctaIslandId);
+    const isl = ISLAND_BY_ID[tip.ctaIslandId];
+    if (isl?.roomId) travelToRoom(isl.exteriorRoomId || isl.roomId);
   });
 }
 
@@ -295,11 +378,45 @@ function closeGuideHana() {
   audioEngine.stopSpeech();
   guideCardEl.classList.add('hidden');
   guideCardEl.innerHTML = '';
-  world.setTalkFocus(false);
-  if (state.started && !islandScene.isOpen() && !library.isOpen()) {
-    world.setInputEnabled(true);
-    updateInteractPrompt();
-  }
+  updateInputAvailability();
+}
+
+function renderClubDockControls() {
+  phrasePopoverEl.innerHTML = QUICK_PHRASES.map(
+    (p) => `
+      <button type="button" class="phrase-item-btn" data-quick-phrase="${p.id}">
+        <span><strong>${escapeHtml(p.romaji)}</strong> <span style="opacity:0.7;">${escapeHtml(p.kana)}</span></span>
+        <small>${escapeHtml(p.en)}</small>
+      </button>
+    `
+  ).join('');
+
+  phrasePopoverEl.querySelectorAll('[data-quick-phrase]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const phrase = QUICK_PHRASES.find((p) => p.id === btn.dataset.quickPhrase);
+      closePopovers();
+      if (!phrase) return;
+      world.triggerPlayerEmote('wave', `${phrase.romaji}\n${phrase.kana}`, 3200);
+      audioEngine.speakJapanese(phrase, { enabled: state.audioEnabled, rateMode: state.speechRate });
+    });
+  });
+
+  dockEmotesEl.innerHTML = EMOTES.map(
+    (em) => `
+      <button type="button" class="dock-emote-btn" data-emote-id="${em.id}" title="${escapeHtml(em.label)}">
+        ${em.icon}
+      </button>
+    `
+  ).join('');
+
+  dockEmotesEl.querySelectorAll('[data-emote-id]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const em = EMOTES.find((e) => e.id === btn.dataset.emoteId);
+      if (!em) return;
+      audioEngine.playCorrect(state.sfxEnabled);
+      world.triggerPlayerEmote(em.id, em.bubble, 2400);
+    });
+  });
 }
 
 function renderWelcome() {
@@ -309,17 +426,13 @@ function renderWelcome() {
 }
 
 function renderHud() {
-  const island = ISLAND_BY_ID[currentIslandId] || ISLAND_BY_ID.plaza;
+  const room = ROOM_BY_ID[currentRoomId] || ROOM_BY_ID.town_square;
   const stage = getTownGrowthStage(state);
-  hudIslandIcon.textContent = island.icon;
-  hudIslandName.textContent = island.name;
+  hudIslandIcon.textContent = room.icon;
+  hudIslandName.textContent = room.name;
   hudStarCount.textContent = String(getTotalStars(state));
-  if (hudTownLevel) {
-    hudTownLevel.textContent = `Lv. ${stage.level}`;
-  }
-  if (hudStarCounter) {
-    hudStarCounter.title = `Town Lv. ${stage.level}: ${stage.name} — ${stage.summary}`;
-  }
+  hudTownLevel.textContent = `Lv. ${stage.level}`;
+  hudStarCounter.title = `Town Lv. ${stage.level}: ${stage.name} — ${stage.summary}`;
 
   const archivedCount = (state.archivedPhraseIds || []).length;
   hudArchiveCount.textContent = String(archivedCount);
@@ -335,92 +448,17 @@ function renderHud() {
   btnAudioMute.textContent = state.audioEnabled ? 'Audio: On' : 'Audio: Muted';
   btnEcoMode.textContent = state.ecoMode ? '🍃 Eco Mode: On (Coolest)' : '🍃 Eco Mode: Off';
   btnEcoMode.classList.toggle('eco-active', Boolean(state.ecoMode));
-
-  renderFastTravelPopover();
-  renderMenuAvatarPicker();
-}
-
-function renderFastTravelPopover() {
-  fastTravelPopoverEl.innerHTML = ISLANDS.map((isl) => {
-    const unlocked = isIslandUnlocked(isl.id, state);
-    let badge = '';
-    if (!unlocked) {
-      badge = `<span class="fast-travel-lock">🔒 ★${isl.requiredStars}</span>`;
-    } else if (isl.type === 'scenario') {
-      const st = getIslandStars(isl.id, state);
-      badge = `<span class="fast-travel-tag">★ ${st.earned}/${st.total}</span>`;
-    } else if (isl.type === 'library') {
-      badge = `<span style="font-size:0.74rem;color:var(--accent-sky);">Always Open</span>`;
-    } else {
-      badge = `<span style="font-size:0.74rem;color:var(--ink-muted);">Hub</span>`;
-    }
-    return `
-      <button type="button" class="fast-travel-item ${unlocked ? '' : 'locked'}" data-travel-id="${isl.id}" id="travel-${isl.id}">
-        <span>${isl.icon} ${escapeHtml(isl.name)}</span>
-        ${badge}
-      </button>
-    `;
-  }).join('');
-
-  fastTravelPopoverEl.querySelectorAll('[data-travel-id]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const targetId = btn.dataset.travelId;
-      closePopovers();
-      if (!isIslandUnlocked(targetId, state)) {
-        const isl = ISLAND_BY_ID[targetId];
-        audioEngine.playBlocked(state.sfxEnabled);
-        showToast(`🔒 ${isl.name} unlocks at ★ ${isl.requiredStars}!`);
-        return;
-      }
-      if (targetId === 'plaza') {
-        world.warpToIsland('plaza');
-        audioEngine.playWarp(state.sfxEnabled);
-      } else {
-        enterIslandScene(targetId);
-      }
-    });
-  });
-}
-
-function renderMenuAvatarPicker() {
-  menuAvatarPickerEl.innerHTML = AVATAR_PRESETS.map(
-    (preset) => `
-      <button type="button" class="avatar-card ${state.avatarId === preset.id ? 'active' : ''}" data-avatar-id="${preset.id}">
-        <img src="${preset.portrait}" alt="${escapeHtml(preset.name)}" class="avatar-thumb" />
-        <strong>${preset.name}</strong>
-      </button>
-    `
-  ).join('');
-
-  menuAvatarPickerEl.querySelectorAll('[data-avatar-id]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const avatarId = btn.dataset.avatarId;
-      persist({ ...state, avatarId });
-      world.setAvatar(avatarId);
-      renderMenuAvatarPicker();
-      showToast(`Switched traveler to ${AVATAR_PRESETS.find((a) => a.id === avatarId)?.name}!`);
-    });
-  });
-}
-
-function updateInteractPrompt() {
-  if (!state.started || !nearbyNpcId || guideOpen || islandScene.isOpen() || library.isOpen()) {
-    interactPromptEl.classList.add('hidden');
-    return;
-  }
-  interactLabelEl.textContent = 'Ask Hana for Directions';
-  interactPromptEl.classList.remove('hidden');
 }
 
 function startExperience() {
   persist({ ...state, started: true });
   welcomeOverlayEl.classList.add('hidden');
   hudEl.classList.remove('hidden');
+  clubDockEl.classList.remove('hidden');
   world.setPreviewMode(false);
-  world.setInputEnabled(true);
   world.syncProgress(state, getNextObjective(state));
+  updateInputAvailability();
   renderHud();
-  updateInteractPrompt();
 }
 
 btnStartAdventure.addEventListener('click', () => {
@@ -428,17 +466,34 @@ btnStartAdventure.addEventListener('click', () => {
   startExperience();
 });
 
-btnInteractNow.addEventListener('click', () => {
-  if (nearbyNpcId) openGuideHana();
+hudIslandBadge.addEventListener('click', () => {
+  closePopovers();
+  closeGuideHana();
+  clubModals.openMap();
+  updateInputAvailability();
 });
 
-hudIslandBadge.addEventListener('click', (e) => {
+btnDockMap.addEventListener('click', () => {
+  closePopovers();
+  closeGuideHana();
+  clubModals.openMap();
+  updateInputAvailability();
+});
+
+btnDockWardrobe.addEventListener('click', () => {
+  closePopovers();
+  closeGuideHana();
+  clubModals.openWardrobe();
+  updateInputAvailability();
+});
+
+btnDockPhrases.addEventListener('click', (e) => {
   e.stopPropagation();
-  const isHidden = fastTravelPopoverEl.classList.contains('hidden');
+  const isHidden = phrasePopoverEl.classList.contains('hidden');
   closePopovers();
   if (isHidden) {
-    fastTravelPopoverEl.classList.remove('hidden');
-    hudIslandBadge.setAttribute('aria-expanded', 'true');
+    phrasePopoverEl.classList.remove('hidden');
+    btnDockPhrases.setAttribute('aria-expanded', 'true');
   }
 });
 
@@ -460,17 +515,20 @@ btnNextObjective.addEventListener('click', () => {
   closePopovers();
   closeGuideHana();
   const obj = getNextObjective(state);
-  if (obj?.targetIslandId) world.walkToIslandPortal(obj.targetIslandId);
+  if (!obj?.targetRoomId) return;
+  if (currentRoomId === obj.targetRoomId) {
+    // Already inside the room! Start chat with the NPC directly
+    if (obj.targetIslandId === 'library') {
+      openLibraryModal();
+    } else if (obj.targetIslandId) {
+      openInRoomConversation(obj.targetIslandId);
+    }
+    return;
+  }
+  travelToRoom(obj.targetRoomId);
 });
 
-btnOpenArchive.addEventListener('click', () => {
-  closePopovers();
-  closeGuideHana();
-  if (islandScene.isOpen()) return;
-  world.setInputEnabled(false);
-  world.setPaused(true);
-  library.open((state.archivedPhraseIds || []).length > 0 ? 'archive' : 'study', { fromPortal: false });
-});
+btnOpenArchive.addEventListener('click', () => openLibraryModal());
 
 menuScriptToggleEl.querySelectorAll('[data-script]').forEach((btn) => {
   btn.addEventListener('click', () => {
@@ -498,7 +556,7 @@ btnEcoMode.addEventListener('click', () => {
   persist({ ...state, ecoMode: nextEco });
   world.setEcoMode(nextEco);
   renderHud();
-  showToast(nextEco ? '🍃 Eco Mode On — ultra-lightweight 2D canvas' : 'Eco Mode Off — full 60fps illustrated town');
+  showToast(nextEco ? '🍃 Eco Mode On — ultra-lightweight 2D stage' : 'Eco Mode Off — full 60fps animations');
 });
 
 btnResetProgress.addEventListener('click', () => {
@@ -506,8 +564,9 @@ btnResetProgress.addEventListener('click', () => {
   closePopovers();
   world.setEcoMode(state.ecoMode);
   world.setAvatar(state.avatarId);
+  world.setEquipped(state.equipped);
   world.syncProgress(state, getNextObjective(state));
-  world.warpToIsland('plaza');
+  world.enterRoom('town_square');
   renderHud();
   showToast('Progress reset — ready for a fresh journey!');
 });
@@ -515,10 +574,12 @@ btnResetProgress.addEventListener('click', () => {
 window.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   closePopovers();
-  if (library.isOpen()) library.close();
+  if (clubModals.isOpen()) clubModals.close();
+  else if (library.isOpen()) library.close();
   else if (guideOpen) closeGuideHana();
   else if (islandScene.isOpen()) islandScene.close();
 });
 
+renderClubDockControls();
 renderWelcome();
 renderHud();

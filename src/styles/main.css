@@ -1674,3 +1674,557 @@ kbd {
     padding: 14px;
   }
 }
+
+/* =========================================================================
+   CLUB PENGUIN EDITION: GLOSSY BOTTOM DOCK, TOWN MAP, WARDROBE & IN-ROOM CHAT
+   ========================================================================= */
+.club-dock {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: linear-gradient(180deg, #3583c9 0%, #245d99 100%);
+  border: 3px solid #24293d;
+  border-radius: 999px;
+  box-shadow: 0 10px 26px rgba(24, 34, 56, 0.34), inset 0 2px 0 rgba(255, 255, 255, 0.35);
+  z-index: 30;
+}
+
+.dock-divider {
+  width: 2px;
+  height: 28px;
+  background: rgba(255, 255, 255, 0.25);
+  border-radius: 2px;
+}
+
+.dock-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #fffdf7 0%, #f3e8d2 100%);
+  border: 2.5px solid #24293d;
+  color: #24293d;
+  font-size: 0.86rem;
+  font-weight: 800;
+  box-shadow: 0 3px 0 rgba(36, 41, 61, 0.28);
+  transition: transform 0.12s ease, background 0.12s ease;
+}
+
+.dock-btn:hover {
+  transform: translateY(-2px);
+  background: linear-gradient(180deg, #fff8d6 0%, #ffe680 100%);
+}
+
+.dock-map-btn {
+  background: linear-gradient(180deg, #ffe878 0%, #f5b932 100%);
+}
+
+.dock-wardrobe-btn {
+  background: linear-gradient(180deg, #ffd4e2 0%, #f59cb8 100%);
+}
+
+.dock-emotes {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dock-emote-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.15rem;
+  background: linear-gradient(180deg, #fffdf7 0%, #efe6d4 100%);
+  border: 2.5px solid #24293d;
+  box-shadow: 0 3px 0 rgba(36, 41, 61, 0.25);
+  transition: transform 0.12s ease, background 0.12s ease;
+}
+
+.dock-emote-btn:hover {
+  transform: translateY(-2px) scale(1.08);
+  background: #fff3b0;
+}
+
+.dock-popover-anchor {
+  position: relative;
+}
+
+.phrase-popover {
+  top: auto;
+  bottom: calc(100% + 14px);
+  left: 50%;
+  transform: translateX(-50%);
+  min-width: 260px;
+  display: grid;
+  gap: 6px;
+  border: 3px solid #24293d;
+  border-radius: 18px;
+  padding: 10px;
+  background: #fffdf6;
+}
+
+.phrase-item-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: #f5efe2;
+  border: 2px solid transparent;
+  text-align: left;
+  font-size: 0.86rem;
+  color: #24293d;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.phrase-item-btn:hover {
+  background: #fff2bf;
+  border-color: #24293d;
+}
+
+.phrase-item-btn strong {
+  font-weight: 800;
+}
+
+.phrase-item-btn small {
+  color: #5a6678;
+  font-weight: 600;
+}
+
+/* Club Penguin Modals (Town Map + Player Card Wardrobe) */
+.club-modal-backdrop {
+  background: rgba(24, 34, 56, 0.56);
+  z-index: 65;
+  padding: 20px;
+}
+
+.club-modal-card {
+  width: min(860px, 100%);
+  max-height: 88vh;
+  overflow-y: auto;
+  background: #fffdf6;
+  border: 4px solid #24293d;
+  border-radius: 26px;
+  box-shadow: 0 22px 48px rgba(18, 26, 46, 0.42);
+  padding: 18px 20px 20px;
+}
+
+.club-modal-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.club-modal-header h2 {
+  margin: 0;
+  font-size: 1.28rem;
+  color: #24293d;
+}
+
+.club-modal-header p {
+  margin: 4px 0 0;
+  font-size: 0.86rem;
+  color: #5b667a;
+}
+
+.club-close-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: #ff6b5b;
+  color: #ffffff;
+  border: 3px solid #24293d;
+  font-weight: 800;
+  font-size: 1rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.club-close-btn:hover {
+  background: #e54e3e;
+  transform: scale(1.06);
+}
+
+/* Illustrated Coastal Town Map Canvas */
+.illustrated-map-canvas {
+  position: relative;
+  width: 100%;
+  height: 440px;
+  border-radius: 18px;
+  border: 3px solid #24293d;
+  overflow: hidden;
+  background: linear-gradient(180deg, #98dc82 0%, #b4e692 64%, #f8e2b2 66%, #56c3e0 76%, #3498c4 100%);
+}
+
+.map-bg-hills {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 28%;
+  background: linear-gradient(180deg, #74c672 0%, #8cd67c 100%);
+  border-bottom: 3px dashed rgba(36, 41, 61, 0.2);
+}
+
+.map-bg-canal {
+  position: absolute;
+  top: 0;
+  bottom: 24%;
+  left: 31%;
+  width: 44px;
+  background: #55c4e2;
+  border-left: 3px solid #358ba8;
+  border-right: 3px solid #358ba8;
+  transform: skewX(-6deg);
+}
+
+.map-bg-sea {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 24%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  padding: 12px 18px;
+}
+
+.map-sea-label {
+  color: #ffffff;
+  font-weight: 800;
+  font-size: 0.9rem;
+  text-shadow: 0 2px 0 rgba(36, 41, 61, 0.4);
+}
+
+.map-roads-h {
+  position: absolute;
+  top: 48%;
+  left: 14%;
+  right: 14%;
+  height: 28px;
+  background: #f7ebd2;
+  border-top: 2px solid #c2a982;
+  border-bottom: 2px solid #c2a982;
+  border-radius: 14px;
+}
+
+.map-roads-v {
+  position: absolute;
+  top: 20%;
+  bottom: 24%;
+  left: calc(50% - 14px);
+  width: 28px;
+  background: #f7ebd2;
+  border-left: 2px solid #c2a982;
+  border-right: 2px solid #c2a982;
+  border-radius: 14px;
+}
+
+.map-pin {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  border-radius: 16px;
+  background: #fffdf6;
+  border: 3px solid #24293d;
+  box-shadow: 0 5px 0 rgba(36, 41, 61, 0.28);
+  text-align: left;
+  transition: transform 0.14s ease, background 0.14s ease;
+  z-index: 2;
+}
+
+.map-pin:hover {
+  transform: translate(-50%, -56%) scale(1.04);
+  background: #fff3b0;
+}
+
+.map-pin.here {
+  background: #d8f8e4;
+  border-color: #246642;
+}
+
+.map-pin.locked {
+  background: #f3e4d4;
+  opacity: 0.9;
+}
+
+.map-pin-icon {
+  font-size: 1.25rem;
+}
+
+.map-pin-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+}
+
+.map-pin-text strong {
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: #24293d;
+}
+
+.map-pin-text small {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: #636d80;
+}
+
+/* Player Card & Wardrobe Modal */
+.wardrobe-layout {
+  display: grid;
+  grid-template-columns: 260px 1fr;
+  gap: 18px;
+}
+
+.player-card-stage {
+  background: linear-gradient(180deg, #e2f3ff 0%, #fff9eb 100%);
+  border: 3px solid #24293d;
+  border-radius: 20px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.player-card-name {
+  font-size: 1.12rem;
+  font-weight: 800;
+  color: #24293d;
+}
+
+.player-card-stats {
+  display: flex;
+  gap: 8px;
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: #24293d;
+}
+
+.player-card-stats span {
+  background: #ffffff;
+  border: 2px solid #24293d;
+  border-radius: 999px;
+  padding: 3px 10px;
+}
+
+.wardrobe-avatar-row {
+  display: flex;
+  gap: 6px;
+  width: 100%;
+  justify-content: center;
+}
+
+.mini-avatar-pill {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 5px 8px;
+  border-radius: 12px;
+  background: #ffffff;
+  border: 2px solid rgba(36, 41, 61, 0.25);
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+
+.mini-avatar-pill img {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.mini-avatar-pill.active {
+  border-color: #24293d;
+  background: #ffe878;
+}
+
+.wardrobe-closet {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.wardrobe-slot-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.slot-tab {
+  padding: 7px 13px;
+  border-radius: 999px;
+  background: #f2ead9;
+  border: 2.5px solid #24293d;
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: #24293d;
+}
+
+.slot-tab.active {
+  background: #ffe066;
+}
+
+.wardrobe-items-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(145px, 1fr));
+  gap: 10px;
+}
+
+.wardrobe-item-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 12px 10px;
+  border-radius: 16px;
+  background: #ffffff;
+  border: 2.5px solid rgba(36, 41, 61, 0.25);
+  text-align: center;
+  transition: transform 0.12s ease, border-color 0.12s ease;
+}
+
+.wardrobe-item-btn:hover:not(.locked) {
+  transform: translateY(-2px);
+  border-color: #24293d;
+  background: #fff9df;
+}
+
+.wardrobe-item-btn.equipped {
+  border-color: #2f8c5f;
+  background: #e4f8ec;
+  box-shadow: inset 0 0 0 1px #2f8c5f;
+}
+
+.wardrobe-item-btn.locked {
+  background: #f4ece0;
+  opacity: 0.72;
+}
+
+.wardrobe-item-icon {
+  font-size: 1.65rem;
+}
+
+.wardrobe-item-btn strong {
+  font-size: 0.84rem;
+  color: #24293d;
+}
+
+.wardrobe-item-btn small {
+  font-size: 0.72rem;
+  color: #606a7c;
+  font-weight: 700;
+}
+
+/* Seamless Club Penguin In-Room Conversation Overlay (keeps upper room & live characters 100% visible!) */
+.island-scene.in-room-overlay {
+  background: transparent;
+  pointer-events: none;
+}
+
+.island-scene.in-room-overlay .scene-backdrop,
+.island-scene.in-room-overlay .scene-scrim,
+.island-scene.in-room-overlay .scene-stage {
+  display: none;
+}
+
+.island-scene.in-room-overlay .scene-layout {
+  justify-content: space-between;
+  padding: 12px 16px 12px;
+  pointer-events: none;
+}
+
+.island-scene.in-room-overlay .scene-topbar,
+.island-scene.in-room-overlay .scene-dialogue-card {
+  pointer-events: auto;
+}
+
+.island-scene.in-room-overlay .scene-dialogue-card {
+  width: min(980px, 100%);
+  margin: 0 auto;
+  padding: 12px 16px 14px;
+  border: 3.5px solid #24293d;
+  box-shadow: 0 14px 32px rgba(20, 28, 48, 0.34);
+  background: rgba(255, 252, 244, 0.97);
+}
+
+.island-scene.in-room-overlay .scene-npc-line {
+  padding: 8px 12px;
+  margin-bottom: 8px;
+}
+
+.island-scene.in-room-overlay .prompt-caption {
+  margin: 4px 0 8px;
+  font-size: 0.8rem;
+}
+
+.island-scene.in-room-overlay .choices-list {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.island-scene.in-room-overlay .choice-btn {
+  padding: 9px 11px;
+}
+
+.island-scene.in-room-overlay .warmup-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.island-scene.in-room-overlay .warmup-tile {
+  padding: 9px 11px;
+}
+
+.in-room-speaker-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.in-room-portrait-mini {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 2.8px solid #24293d;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+@media (max-width: 720px) {
+  .wardrobe-layout {
+    grid-template-columns: 1fr;
+  }
+  .island-scene.in-room-overlay .choices-list,
+  .island-scene.in-room-overlay .warmup-grid {
+    grid-template-columns: 1fr;
+  }
+  .club-dock {
+    width: calc(100% - 20px);
+    justify-content: center;
+    flex-wrap: wrap;
+    border-radius: 24px;
+  }
+}

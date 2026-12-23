@@ -3,50 +3,47 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>KotoSky — 2.5D Illustrated Japanese Town for Beginner Practice</title>
+    <title>KotoSky — Club Penguin-Style Japanese Town</title>
     <link
       rel="icon"
       type="image/svg+xml"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%23d44235'/%3E%3Ctext x='32' y='43' font-size='34' text-anchor='middle' fill='%23ffd562'%3E%E2%98%85%3C/text%3E%3C/svg%3E"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%232f72b3'/%3E%3Ctext x='32' y='43' font-size='34' text-anchor='middle' fill='%23ffd84d'%3E%E2%98%85%3C/text%3E%3C/svg%3E"
     />
     <meta
       name="description"
-      content="Explore a growing 2.5D illustrated Japanese mini-town to practice beginner Japanese across Matcha Café, Shotengai Market, Enoden Station, and Hillside Library."
+      content="Explore an interactive Club Penguin-style Japanese coastal town across 8 illustrated rooms, unlock outfits, speak Japanese phrases in comic bubbles, and practice beginner conversations."
     />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@500;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"
       rel="stylesheet"
     />
   </head>
   <body>
     <div id="app">
-      <!-- 2.5D Illustrated Isometric Town Canvas -->
-      <main id="world-canvas" aria-label="KotoSky 2.5D illustrated Japanese town"></main>
+      <!-- Club Penguin 2D Vector Room Stage Canvas -->
+      <main id="world-canvas" aria-label="KotoSky interactive Japanese town room"></main>
 
-      <!-- Minimal Top HUD (zero bottom bar clutter) -->
-      <header id="hud" class="hud hidden" aria-label="Game status and navigation">
+      <!-- Minimal Top HUD -->
+      <header id="hud" class="hud hidden" aria-label="Room status and navigation">
         <div class="hud-top-left">
-          <div class="popover-anchor">
-            <button type="button" class="hud-pill island-pill clickable" id="hud-island-badge" aria-expanded="false">
-              <span class="island-icon" id="hud-island-icon">⛩️</span>
-              <span class="island-name" id="hud-island-name">Central Square</span>
-              <span class="chevron" aria-hidden="true">▾</span>
-            </button>
-            <div id="fast-travel-popover" class="popover-panel hidden" role="menu" aria-label="Fast travel to town districts"></div>
-          </div>
+          <button type="button" class="hud-pill island-pill clickable" id="hud-island-badge" title="Open Town Map">
+            <span class="island-icon" id="hud-island-icon">⛩️</span>
+            <span class="island-name" id="hud-island-name">Town Square</span>
+            <span class="chevron" aria-hidden="true">🗺️</span>
+          </button>
 
-          <div class="hud-pill star-pill" id="hud-star-counter" title="Collect Stars to grow your Japanese town">
+          <div class="hud-pill star-pill" id="hud-star-counter" title="Collect Stars to unlock rooms and outfits">
             <span class="star-glyph" aria-hidden="true">★</span>
             <span id="hud-star-count">0</span>
             <span class="star-total">/ 12</span>
             <span class="town-lv-chip" id="hud-town-level">Lv. 1</span>
           </div>
 
-          <button type="button" id="btn-next-objective" class="hud-btn next-step-pill" title="Click to walk straight to your next goal">
+          <button type="button" id="btn-next-objective" class="hud-btn next-step-pill" title="Jump straight to your next destination">
             <span class="next-spark" aria-hidden="true">✦</span>
-            <span id="next-objective-label">Next: Enter Matcha Café</span>
+            <span id="next-objective-label">Next: Visit Matcha Café</span>
             <span aria-hidden="true">→</span>
           </button>
         </div>
@@ -82,13 +79,8 @@
                 <button type="button" id="btn-eco-mode" class="secondary-btn full">🍃 Eco Mode: Off</button>
               </div>
 
-              <div class="menu-section">
-                <span class="section-label">Traveler Avatar</span>
-                <div id="menu-avatar-picker" class="avatar-grid compact"></div>
-              </div>
-
               <div class="menu-section menu-footer-note">
-                <p>Click to walk • Drag to pan • Scroll to zoom • <kbd>R</kbd> to recenter</p>
+                <p>Click anywhere to walk • Hover doors &amp; props • Click NPCs to chat</p>
                 <button type="button" id="btn-reset-progress" class="danger-btn full">Reset Progress</button>
               </div>
             </div>
@@ -96,13 +88,32 @@
         </div>
       </header>
 
-      <!-- Contextual Interaction Prompt (only for Guide Hana) -->
-      <div id="interact-prompt" class="interact-prompt hidden" role="status" aria-live="polite">
-        <button type="button" id="btn-interact-now" class="interact-btn">
-          <span class="key-cap">E</span>
-          <span id="interact-label">Ask Hana for Directions</span>
+      <!-- Classic Club Penguin Playful Bottom Toolbar -->
+      <nav id="club-dock" class="club-dock hidden" aria-label="Town map, phrases, emotes, and wardrobe">
+        <button type="button" class="dock-btn dock-map-btn" id="btn-dock-map">
+          <span>🗺️</span>
+          <span>Map</span>
         </button>
-      </div>
+
+        <div class="dock-divider" aria-hidden="true"></div>
+
+        <div class="popover-anchor dock-popover-anchor">
+          <button type="button" class="dock-btn dock-chat-btn" id="btn-dock-phrases" aria-expanded="false">
+            <span>💬</span>
+            <span>Say JP</span>
+          </button>
+          <div id="phrase-popover" class="popover-panel phrase-popover hidden" role="menu" aria-label="Quick Japanese phrases"></div>
+        </div>
+
+        <div class="dock-emotes" id="dock-emotes" role="group" aria-label="Quick emotes"></div>
+
+        <div class="dock-divider" aria-hidden="true"></div>
+
+        <button type="button" class="dock-btn dock-wardrobe-btn" id="btn-dock-wardrobe">
+          <span>🎒</span>
+          <span>Wardrobe</span>
+        </button>
+      </nav>
 
       <!-- Guide Hana Quick Helper Card -->
       <section id="guide-card" class="guide-card hidden" aria-live="polite" aria-label="Guide Hana instructions"></section>
@@ -113,29 +124,35 @@
       <!-- Ultra-Clean 1-Click Start Overlay -->
       <section id="welcome-overlay" class="modal-backdrop welcome-backdrop" aria-labelledby="welcome-title">
         <div class="welcome-card minimal">
-          <p class="welcome-eyebrow">コトスカイ • LIVING JAPANESE MINI-TOWN</p>
+          <p class="welcome-eyebrow">コトスカイ • INTERACTIVE JAPANESE TOWN</p>
           <h1 id="welcome-title">KotoSky</h1>
           <p class="welcome-subtitle">
-            Stroll a sunlit Japanese canal town, practice beginner Japanese conversations, and collect Stars to watch your city grow!
+            Explore 8 sunlit Japanese rooms, click doors &amp; neighbors to practice beginner Japanese, and unlock outfits &amp; new streets with Stars!
           </p>
           <button type="button" id="btn-start-adventure" class="primary-btn large">
             Play
           </button>
           <p class="controls-hint subtle">
-            Click anywhere to walk • Scroll to zoom • Or press <span style="white-space:nowrap;"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span>
+            Click anywhere to walk • Hover doorways &amp; props • Use the bottom toolbar to chat &amp; dress up
           </p>
         </div>
       </section>
 
-      <!-- Dedicated Full-Screen Illustrated District Scenario View -->
-      <section id="island-scene" class="island-scene hidden" aria-label="Japanese Practice Scene"></section>
+      <!-- Seamless Club Penguin In-Room Conversation Overlay -->
+      <section id="island-scene" class="island-scene in-room-overlay hidden" aria-label="Japanese Practice Conversation"></section>
+
+      <!-- Illustrated Town Map Modal -->
+      <section id="map-modal" class="modal-backdrop club-modal-backdrop hidden" aria-label="KotoSky Town Map"></section>
+
+      <!-- Traveler Player Card & Wardrobe Modal -->
+      <section id="wardrobe-modal" class="modal-backdrop club-modal-backdrop hidden" aria-label="Player Card and Wardrobe"></section>
 
       <!-- Hillside Library & Learning Archive Screen -->
       <section id="library-modal" class="modal-backdrop library-backdrop hidden" aria-label="Hillside Library and Learning Archive">
         <div class="library-card" id="library-content"></div>
       </section>
 
-      <!-- Smooth Portal Fade Overlay -->
+      <!-- Smooth Room Fade Overlay -->
       <div id="scene-fade" class="scene-fade" aria-hidden="true"></div>
     </div>
 

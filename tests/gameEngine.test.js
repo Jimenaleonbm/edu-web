@@ -4,8 +4,10 @@ import {
   HUB_NPCS,
   ISLANDS,
   PORTRAITS,
+  ROOMS,
   SCENARIO_ENTRIES,
   TOTAL_COLLECTABLE_STARS,
+  WARDROBE_ITEMS,
 } from '../src/data/worldConfig.js';
 import {
   PHRASE_BY_ID,
@@ -18,11 +20,13 @@ import {
   calculateStars,
   checkSentenceOrder,
   createInitialState,
+  equipWardrobeItem,
   getIslandStars,
   getNextObjective,
   getTotalStars,
   getTownGrowthStage,
   isIslandUnlocked,
+  isWardrobeItemUnlocked,
   loadState,
   markLessonStudied,
   recordScenarioCompletion,
@@ -38,11 +42,12 @@ import {
   getSpeechText,
 } from '../src/engine/japaneseFormatter.js';
 import {
-  detectCurrentDistrict,
-  detectEnteredPortal,
-  evaluateWalkable,
-  resolveMovement,
-} from '../src/world/townBounds.js';
+  clampToRoomFloor,
+  findHoveredHotspot,
+  getDepthScale,
+  isPointInRoomFloor,
+  resolveRoomMovement,
+} from '../src/world/roomBounds.js';
 
 function createMemoryStorage() {
   const store = new Map();
@@ -202,46 +207,62 @@ describe('Growing Japanese Town stages (5 Star-driven tiers)', () => {
     expect(getTownGrowthStage(stateWithStars(4)).level).toBe(3);
     expect(getTownGrowthStage(stateWithStars(7)).level).toBe(4);
     expect(getTownGrowthStage(stateWithStars(10)).level).toBe(5);
-    expect(getTownGrowthStage(stateWithStars(12)).name).toBe('Matsuri Festival Town');
+    expect(getTownGrowthStage(stateWithStars(12)).name).toBe('Matsuri Festival Town!');
   });
 });
 
-describe('3x coastal Japanese town bounds, bridges, stairs, pier & Star Gates', () => {
-  it('allows open terrain walking while blocking canal water, cliffs, ocean, buildings & locked Star Gates', () => {
-    const initialUnlocked = new Set(['plaza', 'library', 'cafe']);
-    // Shop doorway detection on unlocked landmarks
-    expect(detectEnteredPortal(475, 1030, initialUnlocked)).toBe('cafe');
-    expect(detectEnteredPortal(1400, 425, initialUnlocked)).toBe('library');
-    expect(detectEnteredPortal(1400, 1085, initialUnlocked)).toBeNull();
-    expect(detectEnteredPortal(2240, 1020, initialUnlocked)).toBeNull();
+describe('Club Penguin 8-room floor bounds, perspective depth scaling, hotspots & Wardrobe', () => {
+  it('validates 8 interconnected rooms, perspective depth scaling, floor clamping, and hover locks', () => {
+    expect(ROOMS).toHaveLength(8);
+    expect(WARDROBE_ITEMS.length).toBeGreaterThanOrEqual(12);
 
-    // Canal water blocks swimming, but arched canal bridge is walkable
-    expect(evaluateWalkable(870, 860, initialUnlocked, 1).walkable).toBe(false);
-    expect(evaluateWalkable(870, 1020, initialUnlocked, 1).walkable).toBe(true);
+    // Perspective depth scaling: character is larger in foreground (high y) than background (low y)
+    const backScale = getDepthScale('town_square', 410);
+    const frontScale = getDepthScale('town_square', 610);
+    expect(frontScale).toBeGreaterThan(backScale);
 
-    // North hillside cliff blocks direct climbing, while central shrine stairs are walkable
-    expect(evaluateWalkable(1150, 580, initialUnlocked, 1).walkable).toBe(false);
-    expect(evaluateWalkable(1400, 580, initialUnlocked, 1).walkable).toBe(true);
+    // Floor clamping keeps clicks on sky safely inside the room floor
+    const clamped = clampToRoomFloor('cafe_interior', 640, 100);
+    expect(isPointInRoomFloor('cafe_interior', clamped.x, clamped.y)).toBe(true);
 
-    // Locked Market (★2) & Station/Coast (★4) gates block progress cleanly
-    const blockedMarket = resolveMovement(1775, 1020, 1810, 1020, initialUnlocked, 1);
-    expect(blockedMarket.moved).toBe(false);
-    expect(blockedMarket.blockedByIslandId).toBe('market');
+    // Fountain center in Town Square is blocked while open plaza is walkable
+    expect(isPointInRoomFloor('town_square', 640, 465)).toBe(false);
+    expect(isPointInRoomFloor('town_square', 640, 560)).toBe(true);
 
-    const blockedStation = resolveMovement(1400, 1305, 1400, 1345, initialUnlocked, 1);
-    expect(blockedStation.moved).toBe(false);
-    expect(blockedStation.blockedByIslandId).toBe('station');
+    const mv = resolveRoomMovement('town_square', 640, 560, 680, 560);
+    expect(mv.moved).toBe(true);
 
-    // Once unlocked, Market, Enoden Station, sandy cove & wooden ocean pier open up (while deep ocean stays blocked)
-    const afterUnlock = new Set(['plaza', 'library', 'cafe', 'market', 'station']);
-    expect(evaluateWalkable(2240, 1020, afterUnlock, 3).walkable).toBe(true);
-    expect(detectEnteredPortal(2240, 1020, afterUnlock)).toBe('market');
-    expect(detectEnteredPortal(1320, 1495, afterUnlock)).toBe('station');
-    expect(evaluateWalkable(1890, 1820, afterUnlock, 3).walkable).toBe(true); // wooden ocean pier
-    expect(evaluateWalkable(1500, 1840, afterUnlock, 3).walkable).toBe(false); // deep ocean water
-    expect(detectCurrentDistrict(2240, 1020)).toBe('market');
-    expect(detectCurrentDistrict(1320, 1495)).toBe('station');
-    expect(detectCurrentDistrict(1400, 1020)).toBe('plaza');
+    // Hover hotspot locks Shotengai exit at 0★ and unlocks it at 2★
+    const lockedEast = findHoveredHotspot('town_square', 1150, 480, 0);
+    expect(lockedEast?.type).toBe('exit');
+    expect(lockedEast?.locked).toBe(true);
+
+    const unlockedEast = findHoveredHotspot('town_square', 1150, 480, 2);
+    expect(unlockedEast?.locked).toBe(false);
+
+    // Hovering Barista Aoi inside Matcha Café returns the scenario NPC
+    const aoiHit = findHoveredHotspot('cafe_interior', 685, 355, 0);
+    expect(aoiHit?.type).toBe('npc');
+    expect(aoiHit?.data.scenarioIslandId).toBe('cafe');
+  });
+
+  it('unlocks Wardrobe items with Stars and persists equipped items', () => {
+    let state = createInitialState();
+    expect(isWardrobeItemUnlocked('sakura_pin', state)).toBe(true);
+    expect(isWardrobeItemUnlocked('matcha_beret', state)).toBe(false);
+
+    const res = recordScenarioCompletion(state, {
+      scenarioId: 'cafe_main',
+      mistakes: 0,
+      hintsUsed: 0,
+      phraseIds: ['p_konnichiwa'],
+    });
+    state = res.state; // 3 ★ earned
+    expect(res.newlyUnlockedWardrobe.map((w) => w.id)).toContain('matcha_beret');
+    expect(isWardrobeItemUnlocked('matcha_beret', state)).toBe(true);
+
+    state = equipWardrobeItem(state, 'matcha_beret');
+    expect(state.equipped.hat).toBe('matcha_beret');
   });
 });
 
